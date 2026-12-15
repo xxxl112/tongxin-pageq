@@ -4,9 +4,12 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-RAW="https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main"
-RAW2="https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main"
-ZIP="https://codeload.github.com/xxxl112/tongxin-pageq/zip/refs/heads/main"
+# 先问出 main 的最新提交 sha，再按 sha 下文件：
+# jsDelivr 的 @main 会被缓存十几小时（拿到的还是旧版），@<sha> 是永久地址，不会旧。
+REPO="xxxl112/tongxin-pageq"
+ZIP=""
+RAW=""
+RAW2="https://raw.githubusercontent.com/$REPO/main"
 FILES=(pageq.py routes.json VERSION README.md CHANGELOG.md update.sh install.sh
        autoupdate.sh install-autoupdate.sh mirror.sh install.command
        install-windows.ps1 update-windows.ps1)
@@ -16,6 +19,19 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 ok=0
 echo "== 取最新版本"
+SHA="$(curl -fsSL --connect-timeout 10 --max-time 20 \
+        -H 'Accept: application/vnd.github+json' \
+        "https://api.github.com/repos/$REPO/git/ref/heads/main" 2>/dev/null \
+      | sed -n 's/.*"sha": *"\([0-9a-f]\{40\}\)".*/\1/p' | head -1 || true)"
+if [ -n "${SHA:-}" ]; then
+  ZIP="https://codeload.github.com/$REPO/zip/$SHA"
+  RAW="https://cdn.jsdelivr.net/gh/$REPO@$SHA"
+  echo "   最新提交 ${SHA:0:8}"
+else
+  echo "   问不到最新提交（api.github.com 不通），退回 @main"
+  ZIP="https://codeload.github.com/$REPO/zip/refs/heads/main"
+  RAW="https://cdn.jsdelivr.net/gh/$REPO@main"
+fi
 
 # 1) 整包 zip
 if $GET "$ZIP" -o "$TMP/main.zip" && unzip -q "$TMP/main.zip" -d "$TMP" 2>/dev/null; then
@@ -42,7 +58,8 @@ if [ "$ok" != 1 ]; then
   echo "== raw 也不通，改用 git"
   export GIT_TERMINAL_PROMPT=0
   GIT="git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=100 -c http.lowSpeedTime=60"
-  for r in $(git remote 2>/dev/null); do
+  REMOTES="$(git remote 2>/dev/null || true)"
+  for r in ${REMOTES:-}; do
     for _ in 1 2; do
       if $GIT fetch -q "$r" main 2>/dev/null; then
         git reset --hard "$r/main" >/dev/null 2>&1 || git checkout -q -B main "$r/main" 2>/dev/null

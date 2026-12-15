@@ -8,8 +8,21 @@
 
 $ErrorActionPreference = 'Stop'
 $Repo    = 'https://github.com/xxxl112/tongxin-pageq'
-$Raw     = 'https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main'
-$Zip     = 'https://codeload.github.com/xxxl112/tongxin-pageq/zip/refs/heads/main'
+# 按最新提交 sha 取文件：jsDelivr 的 @main 会缓存十几小时，容易装到旧版
+$Sha = ''
+try {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $rr = Invoke-WebRequest -Uri 'https://api.github.com/repos/xxxl112/tongxin-pageq/git/ref/heads/main' `
+        -UseBasicParsing -TimeoutSec 20 -Headers @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'pageq' }
+  $Sha = ([regex]'"sha"\s*:\s*"([0-9a-f]{40})"').Match($rr.Content).Groups[1].Value
+} catch { $Sha = '' }
+if ($Sha) {
+  $Raw = "https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@$Sha"
+  $Zip = "https://codeload.github.com/xxxl112/tongxin-pageq/zip/$Sha"
+} else {
+  $Raw = 'https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main'
+  $Zip = 'https://codeload.github.com/xxxl112/tongxin-pageq/zip/refs/heads/main'
+}
 $Names   = @('pageq.py','routes.json','VERSION','README.md','CHANGELOG.md',
              'update-windows.ps1','install-windows.ps1')
 $Inst    = Join-Path $env:USERPROFILE '.local\share\tongxin-pageq'

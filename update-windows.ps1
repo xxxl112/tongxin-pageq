@@ -1,7 +1,22 @@
 ﻿# 自动更新（由计划任务调用，也可以手动跑）
 # 只更新程序文件，绝不碰 session.json（登录态）和 shots/（已取的图）
 $ErrorActionPreference = 'Stop'
-$Zip  = 'https://codeload.github.com/xxxl112/tongxin-pageq/zip/refs/heads/main'
+$Repo = 'xxxl112/tongxin-pageq'
+# 先问 main 的最新提交 sha，再按 sha 取文件：jsDelivr 的 @main 会缓存十几小时（拿到旧版），@<sha> 不会
+$Sha = ''
+try {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $r = Invoke-WebRequest -Uri "https://api.github.com/repos/$Repo/git/ref/heads/main" -UseBasicParsing -TimeoutSec 20 `
+        -Headers @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'pageq' }
+  $Sha = ([regex]'"sha"\s*:\s*"([0-9a-f]{40})"').Match($r.Content).Groups[1].Value
+} catch { $Sha = '' }
+if ($Sha) {
+  $Zip = "https://codeload.github.com/$Repo/zip/$Sha"
+  $Raw = "https://cdn.jsdelivr.net/gh/$Repo@$Sha"
+} else {
+  $Zip = "https://codeload.github.com/$Repo/zip/refs/heads/main"
+  $Raw = "https://cdn.jsdelivr.net/gh/$Repo@main"
+}
 $Inst = Join-Path $env:USERPROFILE '.local\share\tongxin-pageq'
 $Log  = Join-Path $Inst 'update.log'
 
@@ -16,7 +31,6 @@ try {
   $zipPath = Join-Path $tmp 'main.zip'
   $Names = @('pageq.py','routes.json','VERSION','README.md','CHANGELOG.md',
              'update-windows.ps1','install-windows.ps1')
-  $Raw = 'https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main'
   $got = $false
   try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
