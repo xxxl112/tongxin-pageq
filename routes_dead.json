@@ -1,0 +1,18 @@
+{
+ "笑脸墙(考勤)": {
+  "url": {
+   "url": "/cockpit/index.html#/smile-pc?orgId=${orgId}&orgName=${orgName}&campusId=${campusId}",
+   "group": null,
+   "status": "bigscreen"
+  },
+  "pruned_at": "2026-12-15 19:13"
+ },
+ "笑脸墙(情绪)": {
+  "url": {
+   "url": "/cockpit/index.html#/smile-pc?orgId=#{orgId}&campusId=#{campusId}&onlyEmotion=true",
+   "group": null,
+   "status": "bigscreen"
+  },
+  "pruned_at": "2026-12-15 19:13"
+ }
+}

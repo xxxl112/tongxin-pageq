@@ -536,11 +536,6 @@
    "group": null,
    "status": "ok"
   },
-  "笑脸墙(考勤)": {
-   "url": "/cockpit/index.html#/smile-pc?orgId=${orgId}&orgName=${orgName}&campusId=${campusId}",
-   "group": null,
-   "status": "bigscreen"
-  },
   "朗华制药": {
    "url": "langhua.html#/records",
    "group": null,
@@ -610,11 +605,6 @@
    "url": "https://dqjy.online-office.net/u/user_eyzhrx80818/kcgl",
    "group": null,
    "status": "external"
-  },
-  "笑脸墙(情绪)": {
-   "url": "/cockpit/index.html#/smile-pc?orgId=#{orgId}&campusId=#{campusId}&onlyEmotion=true",
-   "group": null,
-   "status": "bigscreen"
   },
   "入校申请": {
    "url": "https://ymat9f.aliwork.com/s/rxsqs",

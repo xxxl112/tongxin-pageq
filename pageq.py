@@ -319,11 +319,15 @@ def school_of(lines):
     return ""
 
 
-def wait_settle(page, timeout_ms=12000, quiet=3, step=350):
+def wait_settle(page, timeout_ms=9000, quiet=3, step=350, empty_ms=4500):
     """等页面「不再变化」：连续几次采样文字长度一样就算稳定。
     比固定睡眠准：慢页面（表格/图表后到）能等到，快页面也不会白等。
+
+    两个提前收口的判据（都是为了不被个别页面拖到超时）：
+      · 6 秒还是空壳（<20 字）——这页自己就没什么内容，别等；
+      · 6 秒后只剩小幅抖动（长度变化 ≤3%）——计时器/角标那种，取最后一版就行。
     """
-    last, same, waited, n = "", 0, 0, 0
+    last, same, soft, last_n, waited, n = "", 0, 0, 0, 0, 0
     while waited < timeout_ms:
         try:
             t = page.inner_text("body")
@@ -337,7 +341,14 @@ def wait_settle(page, timeout_ms=12000, quiet=3, step=350):
         else:
             same = 0
         last = sig
-        if waited >= 6000 and n < 20:      # 6 秒还是空壳，基本是这页自己报错，别等满 12 秒
+        if last_n and abs(n - last_n) <= max(3, int(last_n * 0.03)):
+            soft += 1
+        else:
+            soft = 0
+        last_n = n
+        if waited >= empty_ms and n < 20:  # 空壳：等到 empty_ms 还没有字就算了
+            return n
+        if waited >= 4500 and soft >= 2:   # 4.5 秒后只是小幅抖动，收
             return n
         if same >= quiet:
             return n
@@ -411,7 +422,7 @@ def grab(page, url, name, out, shot_dir, keep_menu=False, fallback_school="", sc
                     page.goto(BASE + "/front/pc/" + url, wait_until="commit")
             except Exception:
                 pass
-            wait_settle(page, timeout_ms=6000, quiet=3, step=300)
+            wait_settle(page, timeout_ms=4500, quiet=3, step=300, empty_ms=3500)
             raw2 = page.inner_text("body")
             body2 = raw2 if keep_menu else (page.evaluate(CHROME_JS) or raw2)
             lines2 = clean(body2)
@@ -427,7 +438,7 @@ def grab(page, url, name, out, shot_dir, keep_menu=False, fallback_school="", sc
             if len("".join(lines)) >= 60:
                 break
             if len("".join(lines)) < 20:
-                break                          # 两次都还是空壳：不再耗第二次的 6 秒
+                break                          # 空壳：第二遍也读不出东西，别再耗一轮
 
     # 被踢回首页/别的应用时留个记号（路由文件名没出现在地址里）
     route_file = url.split("#")[0].split("?")[0]
