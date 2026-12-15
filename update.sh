@@ -1,24 +1,65 @@
 #!/usr/bin/env bash
-# 一条命令更新：拉最新代码 → 覆盖安装。给使用者用，自己不用记 git。
-# 远端自动挑：有几个试几个，第一个通的就用。
-set -euo pipefail
+# 一条命令更新：取最新代码 → 覆盖安装。给使用者用，自己不用记 git。
+# 顺序：zip 整包 → 逐文件 raw 下载 → git。前两种都不依赖 git，也不怕 github 443 抖动。
+set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-BRANCH="${PAGEQ_BRANCH:-main}"
-export GIT_TERMINAL_PROMPT=0
-GIT="git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=100 -c http.lowSpeedTime=60"
-echo "== 拉取最新版本"
+
+RAW="https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main"
+ZIP="https://codeload.github.com/xxxl112/tongxin-pageq/zip/refs/heads/main"
+FILES=(pageq.py routes.json VERSION README.md CHANGELOG.md update.sh install.sh
+       autoupdate.sh install-autoupdate.sh mirror.sh install.command
+       install-windows.ps1 update-windows.ps1)
+GET="curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 90"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
 ok=0
-for r in $(git remote); do
-  for _ in 1 2 3; do
-    if $GIT pull --ff-only -q "$r" "$BRANCH"; then echo "== 已从 $r 拉取"; ok=1; break 2; fi
-    sleep 3
-  done
-done
+echo "== 取最新版本"
+
+# 1) 整包 zip
+if $GET "$ZIP" -o "$TMP/main.zip" && unzip -q "$TMP/main.zip" -d "$TMP" 2>/dev/null; then
+  SRC="$(find "$TMP" -maxdepth 1 -type d -name 'tongxin-pageq-*' | head -1)"
+  if [ -n "$SRC" ] && [ -f "$SRC/VERSION" ]; then
+    for f in "${FILES[@]}"; do [ -f "$SRC/$f" ] && cp -f "$SRC/$f" "./$f"; done
+    ok=1; echo "   （整包下载）"
+  fi
+fi
+
+# 2) 逐文件 raw
 if [ "$ok" != 1 ]; then
-  echo "!! 所有远端都拉不到（离线或没权限）。本机继续用 $(cat "$HOME/.local/share/tongxin-pageq/VERSION" 2>/dev/null || echo '未安装')"
+  echo "== 整包不通，逐文件下"
+  for f in "${FILES[@]}"; do
+    $GET "$RAW/$f" -o "$TMP/$f" || { echo "   下不到 $f"; break; }
+    cp -f "$TMP/$f" "./$f"
+  done
+  [ -f VERSION ] && ok=1
+fi
+
+# 3) git
+if [ "$ok" != 1 ]; then
+  echo "== raw 也不通，改用 git"
+  export GIT_TERMINAL_PROMPT=0
+  GIT="git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=100 -c http.lowSpeedTime=60"
+  for r in $(git remote 2>/dev/null); do
+    for _ in 1 2; do
+      if $GIT fetch -q "$r" main 2>/dev/null; then
+        git reset --hard "$r/main" >/dev/null 2>&1 || git checkout -q -B main "$r/main" 2>/dev/null
+        ok=1; echo "== 已从 $r 拉取"; break 2
+      fi
+      sleep 2
+    done
+  done
+fi
+
+if [ "$ok" != 1 ]; then
+  echo "!! 取不到最新版（离线或没权限）。本机继续用 $(cat "$HOME/.local/share/tongxin-pageq/VERSION" 2>/dev/null || echo '未安装')"
   exit 1
 fi
-echo "== 当前版本 $(cat VERSION)"
+
+NEW="$(cat VERSION)"
+INST="$(cat "$HOME/.local/share/tongxin-pageq/VERSION" 2>/dev/null || echo '未安装')"
+if [ "$NEW" = "$INST" ]; then echo "== 版本 $NEW 已是最新（仍覆盖安装一次，防止文件损坏）"
+else echo "== 已更新 $INST -> $NEW"; fi
 bash ./install.sh
 echo
-echo "== 已更新到 $(cat VERSION)，直接 pageq --app 应用名 就能用"
+echo "== 已到 $(cat VERSION)，直接 pageq --app 应用名 就能用"
