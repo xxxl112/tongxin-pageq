@@ -1,4 +1,4 @@
-# 页面取数（同心共育）· 1.7.5
+# 页面取数（同心共育）· 1.8.0
 
 不调接口、不拼 token，直接登录平台进页面，把老师在页面上看到的数字取出来：一张全页截图 + 一份页面文字。
 
@@ -7,10 +7,10 @@
 **Windows（PowerShell 里粘这一行，不需要 git）**
 
 ```powershell
-irm https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main/install-windows.ps1 -OutFile "$env:TEMP\ip.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\ip.ps1"
+irm https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main/install-windows.ps1 -OutFile "$env:TEMP\ip.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\ip.ps1"
 ```
 
-（不要用 `irm ... | iex`：脚本里有中文，这么粘会因为编码把中文注释当命令。上面这行先存文件再跑，稳定。）
+（不要用 `irm ... | iex`：脚本里有中文，这么粘会因为编码把中文注释当命令。上面这行先存文件再跑，稳定。用 jsDelivr 镜像而不是 raw.githubusercontent.com，国内更通。）
 
 **macOS**
 

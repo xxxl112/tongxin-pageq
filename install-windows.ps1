@@ -1,6 +1,6 @@
 ﻿# 同心共育页面取数（pageq）Windows 一键安装
 # 用法（PowerShell 里粘这一行）：
-#   irm https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main/install-windows.ps1 -OutFile "$env:TEMP\ip.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\ip.ps1"
+#   irm https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main/install-windows.ps1 -OutFile "$env:TEMP\ip.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\ip.ps1"
 # 注意：不要用 irm ... | iex（中文 + BOM 会被当成命令报错）
 #
 # 做的事：装 Python 依赖(playwright+chromium) → 放好程序 → 生成 pageq 命令 →
@@ -8,8 +8,10 @@
 
 $ErrorActionPreference = 'Stop'
 $Repo    = 'https://github.com/xxxl112/tongxin-pageq'
-$Raw     = 'https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main'
+$Raw     = 'https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main'
 $Zip     = 'https://codeload.github.com/xxxl112/tongxin-pageq/zip/refs/heads/main'
+$Names   = @('pageq.py','routes.json','VERSION','README.md','CHANGELOG.md',
+             'update-windows.ps1','install-windows.ps1')
 $Inst    = Join-Path $env:USERPROFILE '.local\share\tongxin-pageq'
 $Bin     = Join-Path $env:USERPROFILE '.local\bin'
 $Task    = 'tongxin-pageq-autoupdate'
@@ -39,25 +41,32 @@ Say '安装 / 检查 playwright'
 Say '安装 / 检查 chromium（首次约 150MB，慢一点）'
 & $venvPy -m playwright install chromium
 
-# 4. 取程序文件（zip 下载，不需要 git）
+# 4. 取程序文件（优先整包 zip，不行就逐文件下；都不需要 git）
 Say '下载程序文件'
 $tmp = Join-Path $env:TEMP ('pageq-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 $zipPath = Join-Path $tmp 'main.zip'
+$got = $false
 try {
-  Invoke-WebRequest -Uri $Zip -OutFile $zipPath -UseBasicParsing -TimeoutSec 120
-} catch {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   Invoke-WebRequest -Uri $Zip -OutFile $zipPath -UseBasicParsing -TimeoutSec 120
+  Expand-Archive -Path $zipPath -DestinationPath $tmp -Force
+  $src = Get-ChildItem $tmp -Directory | Where-Object { $_.Name -like 'tongxin-pageq-*' } | Select-Object -First 1
+  if ($src) {
+    foreach ($f in $Names) {
+      $p = Join-Path $src.FullName $f
+      if (Test-Path $p) { Copy-Item $p (Join-Path $Inst $f) -Force }
+    }
+    $got = $true
+  }
+} catch { }
+if (-not $got) {
+  Say '整包下载不通，逐文件下（jsDelivr）'
+  foreach ($f in $Names) {
+    Invoke-WebRequest -Uri "$Raw/$f" -OutFile (Join-Path $Inst $f) -UseBasicParsing -TimeoutSec 60
+  }
 }
-Expand-Archive -Path $zipPath -DestinationPath $tmp -Force
-$src = Get-ChildItem $tmp -Directory | Where-Object { $_.Name -like 'tongxin-pageq-*' } | Select-Object -First 1
-if (-not $src) { throw '压缩包解开后没找到程序目录' }
-foreach ($f in @('pageq.py','routes.json','VERSION','README.md','CHANGELOG.md',
-                 'update-windows.ps1','install-windows.ps1')) {
-  $p = Join-Path $src.FullName $f
-  if (Test-Path $p) { Copy-Item $p (Join-Path $Inst $f) -Force }
-}
+if (-not (Test-Path (Join-Path $Inst 'pageq.py'))) { throw '程序文件没下下来，检查网络后重跑' }
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 $ver = if (Test-Path (Join-Path $Inst 'VERSION')) { (Get-Content (Join-Path $Inst 'VERSION') -Raw).Trim() } else { '?' }
 Say "程序就位，版本 $ver"

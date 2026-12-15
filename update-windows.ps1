@@ -14,23 +14,39 @@ try {
   $tmp = Join-Path $env:TEMP ('pageq-upd-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
   New-Item -ItemType Directory -Force -Path $tmp | Out-Null
   $zipPath = Join-Path $tmp 'main.zip'
+  $Names = @('pageq.py','routes.json','VERSION','README.md','CHANGELOG.md',
+             'update-windows.ps1','install-windows.ps1')
+  $Raw = 'https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main'
+  $got = $false
   try {
-    Invoke-WebRequest -Uri $Zip -OutFile $zipPath -UseBasicParsing -TimeoutSec 120
-  } catch {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest -Uri $Zip -OutFile $zipPath -UseBasicParsing -TimeoutSec 120
+    Expand-Archive -Path $zipPath -DestinationPath $tmp -Force
+    $src = Get-ChildItem $tmp -Directory | Where-Object { $_.Name -like 'tongxin-pageq-*' } | Select-Object -First 1
+    if ($src) { $got = $true }
+  } catch { }
+  if (-not $got) {
+    Log '整包不通，改用逐文件下载'
+    $newVer = (Invoke-WebRequest -Uri "$Raw/VERSION" -UseBasicParsing -TimeoutSec 60).Content.Trim()
+    $curVer = if (Test-Path (Join-Path $Inst 'VERSION')) { (Get-Content (Join-Path $Inst 'VERSION') -Raw).Trim() } else { '' }
+    if ($newVer -eq $curVer) {
+      Log "已是最新 $curVer，跳过"
+    } else {
+      foreach ($f in $Names) {
+        Invoke-WebRequest -Uri "$Raw/$f" -OutFile (Join-Path $Inst $f) -UseBasicParsing -TimeoutSec 60
+      }
+      Log "已更新 $curVer -> $newVer"
+    }
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    return
   }
-  Expand-Archive -Path $zipPath -DestinationPath $tmp -Force
-  $src = Get-ChildItem $tmp -Directory | Where-Object { $_.Name -like 'tongxin-pageq-*' } | Select-Object -First 1
-  if (-not $src) { throw '压缩包内容异常' }
 
   $newVer = (Get-Content (Join-Path $src.FullName 'VERSION') -Raw).Trim()
   $curVer = if (Test-Path (Join-Path $Inst 'VERSION')) { (Get-Content (Join-Path $Inst 'VERSION') -Raw).Trim() } else { '' }
   if ($newVer -eq $curVer) {
     Log "已是最新 $curVer，跳过"
   } else {
-    foreach ($f in @('pageq.py','routes.json','VERSION','README.md','CHANGELOG.md',
-                     'update-windows.ps1','install-windows.ps1')) {
+    foreach ($f in $Names) {
       $p = Join-Path $src.FullName $f
       if (Test-Path $p) { Copy-Item $p (Join-Path $Inst $f) -Force }
     }

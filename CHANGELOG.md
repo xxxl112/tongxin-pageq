@@ -1,5 +1,11 @@
 # 变更记录
 
+## 1.8.0 — 2026-12-15
+
+- 下载源换成 jsDelivr 镜像（`cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main`）：raw.githubusercontent.com 在国内经常连不上，装不上/更新不了。整包 zip 仍走 GitHub，连不上就逐文件从 jsDelivr 下。
+- Windows 安装与更新都加了逐文件兜底；macOS 更新脚本同样三级兜底。
+- 仓库重建为干净历史（旧历史已转私有，公网只剩通用内容）。
+
 ## 1.7.9 — 2026-12-15
 
 - 自动更新三级兜底：整包 zip → 逐文件 raw 下载 → git。前两级都不用 git，github 443 抖动也能更新。

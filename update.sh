@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 一条命令更新：取最新代码 → 覆盖安装。给使用者用，自己不用记 git。
-# 顺序：zip 整包 → 逐文件 raw 下载 → git。前两种都不依赖 git，也不怕 github 443 抖动。
+# 顺序：zip 整包 → 逐文件下载（jsDelivr，国内更通）→ git。前两种都不依赖 git，也不怕 github 443 抖动。
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-RAW="https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main"
+RAW="https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main"
+RAW2="https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main"
 ZIP="https://codeload.github.com/xxxl112/tongxin-pageq/zip/refs/heads/main"
 FILES=(pageq.py routes.json VERSION README.md CHANGELOG.md update.sh install.sh
        autoupdate.sh install-autoupdate.sh mirror.sh install.command
@@ -29,8 +30,9 @@ fi
 if [ "$ok" != 1 ]; then
   echo "== 整包不通，逐文件下"
   for f in "${FILES[@]}"; do
-    $GET "$RAW/$f" -o "$TMP/$f" || { echo "   下不到 $f"; break; }
-    cp -f "$TMP/$f" "./$f"
+    if   $GET "$RAW/$f"  -o "$TMP/$f"; then cp -f "$TMP/$f" "./$f"
+    elif $GET "$RAW2/$f" -o "$TMP/$f"; then cp -f "$TMP/$f" "./$f"
+    else echo "   下不到 $f"; break; fi
   done
   [ -f VERSION ] && ok=1
 fi
