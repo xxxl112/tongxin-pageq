@@ -1,0 +1,80 @@
+# 页面取数（同心共育）· 1.7.5
+
+不调接口、不拼 token，直接登录平台进页面，把老师在页面上看到的数字取出来：一张全页截图 + 一份页面文字。
+
+## 安装
+
+**Windows（PowerShell 里粘这一行，不需要 git）**
+
+```powershell
+irm https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main/install-windows.ps1 -OutFile "$env:TEMP\ip.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\ip.ps1"
+```
+
+（不要用 `irm ... | iex`：脚本里有中文，这么粘会因为编码把中文注释当命令。上面这行先存文件再跑，稳定。）
+
+**macOS**
+
+```bash
+git clone https://github.com/xxxl112/tongxin-pageq.git ~/tongxin-pageq
+cd ~/tongxin-pageq && bash install.sh
+```
+
+两边装完都在 `~/.local/share/tongxin-pageq`，并生成 `pageq` 命令（若提示 `pageq: 找不到命令/不是内部或外部命令`，把 `~/.local/bin` 加进 PATH，或重开一个终端）。
+
+macOS 不想用 git 的：下载仓库 zip → 解压 → 双击目录里的 `install.command`（或 `bash install.sh`）。
+
+公司内外网都用同一个地址，不用换。
+
+## 自动更新（装一次，以后不用管）
+
+Windows 安装脚本已经自动注册好：每天 08:30 + 每次开机各查一次，关机/睡过头会在下次开机补跑。macOS 需要跑一次：
+
+```bash
+bash install-autoupdate.sh
+```
+
+更新只覆盖程序文件，**不动登录态和已取的截图**。日志：`~/.local/share/tongxin-pageq/update.log`。手动更新：Windows 跑 `update-windows.ps1`，macOS 跑 `bash update.sh`。看本机版本：`pageq --version`。
+
+## 用
+
+```bash
+pageq --list                        # 看有哪些应用名
+pageq --app 值周管理                 # 进页面，出截图 + 文字
+pageq --app 值周管理 考勤 宿舍管理    # 多个应用：只登录一次，快很多
+pageq --app 点评 --school 某某学校    # 不写 --school 就进账号下第一个机构
+pageq --url "wy.html?type=wy#/wy" --name 五育综合评价
+pageq --app 值周管理 --json          # 机读结果：状态、行数、学校、文件路径
+```
+
+结果在 `~/.local/share/tongxin-pageq/shots/`：
+- `应用名-时间.png` 全页截图（核对用）
+- `应用名-时间.txt` 页面正文（已去掉左侧菜单和顶栏噪声），开头四行固定写清：应用、学校、时间、地址
+
+**登录态会记住**：第一次登录成功后存到 `~/.local/share/tongxin-pageq/session.json`（仅本人可读），之后直接复用，不再每次输账号密码；会话过期或被踢会自动退回登录。
+
+想让手机扫码登录（不想在脚本里放密码）：
+
+```bash
+pageq --manual --app 值周管理   # 弹出浏览器，扫码/输密码登录，选好学校后自动继续并记住
+pageq --relogin --app 值周管理  # 强制重登一次（换账号、换学校时用）
+```
+
+`--manual` 不需要账号文件也能跑，扫码进去就行。
+
+跑完会打印每个页面「成功/失败 + 耗时 + 行数 + 学校」，有失败（404、无权限）会单独标出来并以退出码 2 结束，方便脚本判断。
+
+## 几条规矩
+
+1. **先看结果里的学校名**。同一账号能进多所学校，报数必须说清是哪个学校。txt 第二行就是学校，没识别出来会写「未识别（看截图确认）」。
+2. **数字只认页面上的**。页面上有筛选条件（日期、班级、校区），报数要带上这些范围。
+3. **19 个应用本域读不到**：16 个是外部平台（资产、场地预约、校长信箱、心理测评、一卡通大屏等），2 个是大屏，1 个只走钉钉客户端。脚本会直接提示，别硬凑数。
+4. **要整表对账走平台导出**。页面有分页，截图只到当前页；点餐明细、花名册这类用导出 Excel 更准。
+
+## 环境
+
+- Windows 10/11 或 macOS，Python 3.9+ + playwright（安装脚本会自动装 chromium，首次约 150MB）。
+- 账号文件可选：默认找 `~/txgy/chats/2026-11-26/new-chat-1/tongxin/config/account.json`，没有就只用 `--manual` 扫码登录；换位置用 `--acct` 或环境变量 `TXQ_ACCT`。**仓库里不含任何账号密码**。
+
+## 版本
+
+当前见 `VERSION`，变更见 `CHANGELOG.md`。本机装的是哪版：`pageq --version`。

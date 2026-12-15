@@ -1,0 +1,640 @@
+{
+ "generated_at": "2026-12-14 17:04:02",
+ "apps": {
+  "五育综合评价": {
+   "url": "wy.html?type=wy#/wy",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "电子班牌": {
+   "url": "dzbp.html#/dzbp",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "点评学生": {
+   "url": "tecComments.html#/dp/home",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "停车系统": {
+   "url": "parking.html#/parking",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "开门权限管理": {
+   "url": "entranceguard.html#/guard",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "值日巡视": {
+   "url": "tobeondutyNew.html#/dutyInspect",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "调代课": {
+   "url": "arrange.html#/app/arrange",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "安卓体育柜": {
+   "url": "androidCab.html#/home",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "智能柜": {
+   "url": "storage.html#/app/cupboard",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "选课系统": {
+   "url": "interest.html#/interest",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "综合素质报告单": {
+   "url": "wy.html?type=report#/wy",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "考勤": {
+   "url": "clockingIn.html#/home",
+   "group": "平安校园",
+   "status": "ok"
+  },
+  "手机智能柜": {
+   "url": "phoneBox.html#/box/index",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "学生争章": {
+   "url": "tecComments.html#/dp/jzgl",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "点名系统": {
+   "url": "rollCall.html#/home",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "AI情绪分析": {
+   "url": "emotion.html#/home",
+   "group": "身心健康",
+   "status": "ok"
+  },
+  "体育用品柜": {
+   "url": "sportsBox.html#/home",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "积分管理": {
+   "url": "pointmanager.html#/pointmanager",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "校园运动": {
+   "url": "exercise.html#/home",
+   "group": "身心健康",
+   "status": "ok"
+  },
+  "周行事历": {
+   "url": "schedule.html#/home",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "AI成长分析": {
+   "url": "growup.html#/growthPhoto",
+   "group": "身心健康",
+   "status": "ok"
+  },
+  "积分商城": {
+   "url": "mall.html#/board",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "教师巡课": {
+   "url": "trainCourse.html#/home",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "跳绳储物柜": {
+   "url": "cabinet.html#/rope",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "每日食谱": {
+   "url": "board.html#/eat",
+   "group": "后勤服务",
+   "status": "ok"
+  },
+  "智慧访客": {
+   "url": "smartvisitor.html#/",
+   "group": "平安校园",
+   "status": "ok"
+  },
+  "电子签": {
+   "url": "electronicVisa.html#/home",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "奖项登记": {
+   "url": "bonus.html#/board",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "天天跳绳": {
+   "url": "jump.html#/jumpProgress",
+   "group": "身心健康",
+   "status": "ok"
+  },
+  "值周管理": {
+   "url": "tobeondutyNew.html#/tobeondutyNew",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "宿舍管理": {
+   "url": "house.html#/home",
+   "group": "后勤服务",
+   "status": "ok"
+  },
+  "期末评价": {
+   "url": "finalevaluation.html#/teacher",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "电子奖状": {
+   "url": "cert.html#/home",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "腕表": {
+   "url": "exercise.html#/wb/xsjk",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "成绩分析": {
+   "url": "score-analysis.html#/dashboard",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "项目化学习": {
+   "url": "newLabor.html#/newLabor?wuyuType=5",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "校园安防": {
+   "url": "monitor.html#/index",
+   "group": "平安校园",
+   "status": "ok"
+  },
+  "录脸": {
+   "url": "face.html#/enter",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "听评课": {
+   "url": "listenCourse.html#/home",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "课业检查": {
+   "url": "homework.html#/home",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "问卷调研": {
+   "url": "wy.html?type=wj#/wj/survey",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "防霸凌平台": {
+   "url": "campusPolicin.html#/home",
+   "group": "平安校园",
+   "status": "ok"
+  },
+  "校园活动室": {
+   "url": "studyroom.html#/home",
+   "group": "后勤服务",
+   "status": "ok"
+  },
+  "作文批改": {
+   "url": "composition.html#/home",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "家访系统": {
+   "url": "home-visit.html#/",
+   "group": "家校共育",
+   "status": "ok"
+  },
+  "电子校徽": {
+   "url": "school-badge.html#/",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "座位管理": {
+   "url": "https://ymat9f.aliwork.com/s/ddddaaq",
+   "group": null,
+   "status": "ok"
+  },
+  "五育卡": {
+   "url": "system.html#/system/generateRecords",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "学业水平": {
+   "url": "board.html#/precise",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "总务柜": {
+   "url": "cabinet.html#/stat",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "校园巡检": {
+   "url": "inspection.html#/home",
+   "group": "平安校园",
+   "status": "ok"
+  },
+  "学生接送": {
+   "url": "pickUp.html#/home",
+   "group": "家校共育",
+   "status": "ok"
+  },
+  "教师发展": {
+   "url": "teacher-dev.html#/",
+   "group": "学校大脑",
+   "status": "ok"
+  },
+  "课堂分析": {
+   "url": "class-notes.html#/notes",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "智慧阅读": {
+   "url": "libraryManage.html#/books",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "智慧作业": {
+   "url": "smart-homework.html#/index",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "循证教研": {
+   "url": "teaching-research.html#/home/dashboard",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "云上课堂": {
+   "url": "course.html#/",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "学生荣誉": {
+   "url": "honor.html#/honor/type",
+   "group": "家校共育",
+   "status": "ok"
+  },
+  "晨午检": {
+   "url": "cwj.html#/cwj",
+   "group": "平安校园",
+   "status": "ok"
+  },
+  "微信话机": {
+   "url": "wechatcall.html#/",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "心理健康平台": {
+   "url": "health.html#/",
+   "group": "身心健康",
+   "status": "ok"
+  },
+  "学生AI评语": {
+   "url": "wy.html?type=evaluate#/pj/home",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "学生档案": {
+   "url": "student-dev.html#/",
+   "group": "学校大脑",
+   "status": "ok"
+  },
+  "因病缺勤": {
+   "url": "https://zjxtcloud.com/team/app/b8a64d7b9064265fa679ea82",
+   "group": "身心健康",
+   "status": "external"
+  },
+  "阳光跑操": {
+   "url": "sunshineSport.html#/",
+   "group": "身心健康",
+   "status": "ok"
+  },
+  "日志管理": {
+   "url": "log.html#/app/operate",
+   "group": "平台管理",
+   "status": "ok"
+  },
+  "智慧食堂": {
+   "url": "canteen.html#/canteen",
+   "group": "后勤服务",
+   "status": "ok"
+  },
+  "场馆预约": {
+   "url": "venue.html#/venue",
+   "group": "平安校园",
+   "status": "ok"
+  },
+  "校服": {
+   "url": "uniform.html#/app",
+   "group": "后勤服务",
+   "status": "ok"
+  },
+  "家有读书郎": {
+   "url": "tzjk.html#/",
+   "group": "家校共育",
+   "status": "ok"
+  },
+  "宿舍点评": {
+   "url": "dormDp.html#/tobeondutyNew/list",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "数智圈": {
+   "url": "memorabilia.html#/memorabilia",
+   "group": "学校大脑",
+   "status": "ok"
+  },
+  "亲情通话": {
+   "url": "familycall.html#/home",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "作业批改": {
+   "url": "work.html#/home",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "教师进修": {
+   "url": "jsjx.html#/home",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "固定资产": {
+   "url": "https://dqjy.online-office.net/u/user_vkygsq99388/glgdzc",
+   "group": "后勤服务",
+   "status": "external"
+  },
+  "资产管理": {
+   "url": "https://dqjy.online-office.net/u/user_89brdf474342/zcgl",
+   "group": "后勤服务",
+   "status": "external"
+  },
+  "教育百问": {
+   "url": "eduQues.html#/eduQues",
+   "group": "家校共育",
+   "status": "ok"
+  },
+  "空间管理": {
+   "url": "space.html#/space",
+   "group": "后勤服务",
+   "status": "ok"
+  },
+  "武岭车闸": {
+   "url": "wulingParking.html#/parking",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "校园文化": {
+   "url": "campusCulture.html#/",
+   "group": "学校大脑",
+   "status": "ok"
+  },
+  "无纸化测评": {
+   "url": "evaluation.html#/",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "成长档案袋": {
+   "url": "wy.html?type=fileFolder#/wy",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "资产报修": {
+   "url": "https://dqjy.online-office.net/f/7b10447f91d6294f17199882",
+   "group": "家校共育",
+   "status": "external"
+  },
+  "设备管理": {
+   "url": "device.html#/app/device",
+   "group": "智慧物联",
+   "status": "ok"
+  },
+  "智慧课表": {
+   "url": "arrange.html#/app",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "哲现点评": {
+   "url": "wisePresent.html#/home",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "进修学校": {
+   "url": "lyjx.html#/home",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "校园付": {
+   "url": "schoolpay.html#/",
+   "group": "后勤服务",
+   "status": "ok"
+  },
+  "综合驾驶舱": {
+   "url": "cockpit.html#/",
+   "group": "学校大脑",
+   "status": "ok"
+  },
+  "智慧校车": {
+   "url": "bus.html#/app",
+   "group": "平安校园",
+   "status": "no_api"
+  },
+  "教师考勤统计": {
+   "url": "attendance.html#/app",
+   "group": "教务管理",
+   "status": "ok"
+  },
+  "膳食配送": {
+   "url": "mealsDelivery.html#/index",
+   "group": "后勤服务",
+   "status": "ok"
+  },
+  "运营平台": {
+   "url": "platform.html#/school-staff",
+   "group": "平台管理",
+   "status": "ok"
+  },
+  "智能体": {
+   "url": "intelligentAgent.html#/",
+   "group": "教学教研",
+   "status": "ok"
+  },
+  "文件管理": {
+   "url": "fileManage.html#/file/manage",
+   "group": "平台管理",
+   "status": "ok"
+  },
+  "慧问慧答": {
+   "url": "competition.html#/",
+   "group": "德育成长",
+   "status": "ok"
+  },
+  "系统公告": {
+   "url": "school-notice.html#/home",
+   "group": "平台管理",
+   "status": "ok"
+  },
+  "OA审批": {
+   "url": "wflow.html#/index",
+   "group": "平台管理",
+   "status": "ok"
+  },
+  "应用驾驶舱": {
+   "url": "application-cockpit.html#/",
+   "group": "学校大脑",
+   "status": "ok"
+  },
+  "安全责任书签订": {
+   "url": "https://zjxtcloud.com/team/app/43634c1ebcfa9aa16ebba55d",
+   "group": "平台管理",
+   "status": "external"
+  },
+  "安心接": {
+   "url": "homing.html#/",
+   "group": null,
+   "status": "ok"
+  },
+  "体质健康": {
+   "url": "tzjk.html#/jkGl/checkHealth",
+   "group": null,
+   "status": "ok"
+  },
+  "系统设置": {
+   "url": "system.html#/system",
+   "group": null,
+   "status": "no_api"
+  },
+  "访客": {
+   "url": "visitors.html#/visitor",
+   "group": null,
+   "status": "ok"
+  },
+  "教学质量监测": {
+   "url": "techqualify.html#/",
+   "group": null,
+   "status": "ok"
+  },
+  "笑脸墙(考勤)": {
+   "url": "/cockpit/index.html#/smile-pc?orgId=${orgId}&orgName=${orgName}&campusId=${campusId}",
+   "group": null,
+   "status": "bigscreen"
+  },
+  "朗华制药": {
+   "url": "langhua.html#/records",
+   "group": null,
+   "status": "ok"
+  },
+  "大屏管理": {
+   "url": "largeScreen.html#/largeScreen",
+   "group": null,
+   "status": "ok"
+  },
+  "新劳动系统": {
+   "url": "newLaborSystem.html#/",
+   "group": null,
+   "status": "ok"
+  },
+  "物联网平台": {
+   "url": "https://www.nbiotyun.com/#/monitor",
+   "group": null,
+   "status": "external"
+  },
+  "场地管理": {
+   "url": "https://ymat9f.aliwork.com/s/cdcl01",
+   "group": null,
+   "status": "external"
+  },
+  "后勤管理": {
+   "url": "https://ymat9f.aliwork.com/s/hqgl",
+   "group": null,
+   "status": "external"
+  },
+  "学校概况": {
+   "url": "https://ymat9f.aliwork.com/s/xxgk01",
+   "group": null,
+   "status": "external"
+  },
+  "健康生活保障": {
+   "url": "https://dsahqo.aliwork.com/APP_NKMMYS9YW2ZYNEEJRTPW/workbench/FORM-547E9C041F1B4F6484FCDC704A2D1F902RJY",
+   "group": null,
+   "status": "external"
+  },
+  "学业诊断测评": {
+   "url": "assess.html?type=xyzd#/",
+   "group": null,
+   "status": "ok"
+  },
+  "综合素质测评": {
+   "url": "assess.html?type=zhsz#/",
+   "group": null,
+   "status": "ok"
+  },
+  "AI情绪分析（无家长端）": {
+   "url": "emotion.html#/home",
+   "group": null,
+   "status": "ok"
+  },
+  "一卡通教育大屏": {
+   "url": "https://workspace.easyv.cloud/bigscreen/2846831?sid=37724&tid=60540",
+   "group": null,
+   "status": "external"
+  },
+  "心理测评系统": {
+   "url": "https://cloud.xlhb.com/cloud/user",
+   "group": null,
+   "status": "external"
+  },
+  "耗材申领单": {
+   "url": "https://dqjy.online-office.net/u/user_eyzhrx80818/kcgl",
+   "group": null,
+   "status": "external"
+  },
+  "笑脸墙(情绪)": {
+   "url": "/cockpit/index.html#/smile-pc?orgId=#{orgId}&campusId=#{campusId}&onlyEmotion=true",
+   "group": null,
+   "status": "bigscreen"
+  },
+  "入校申请": {
+   "url": "https://ymat9f.aliwork.com/s/rxsqs",
+   "group": null,
+   "status": "external"
+  },
+  "融美应用管理端": {
+   "url": "https://ymat9f.aliwork.com/s/xxyy111",
+   "group": null,
+   "status": "external"
+  },
+  "采购审批": {
+   "url": "dingtalk://dingtalkclient/action/openapp?app_id=-4&container_type=work_platform&corpid=dinga0af1156820ffe6b35c2f4657eb6378f&ddtab=true&redirect_type=jump&redirect_url=https%3A%2F%2Faflow.dingtalk.com%2Fdingtalk%2Fmobile%2Fhomepage.htm%3Fbackcontrol%3Dfalse%26corpid%3Ddinga0af1156820ffe6b35c2f4657eb6378f%26dd_progress%3Dfalse%26dd_share%3Dfalse%26ddtab%3Dtrue%26showmenu%3Dfalse%23%2Fcustom%3Fpcredirect%3Dself%26processCode%3DPROC-6B5246E8-F136-4C28-BD9A-10E8002F5994",
+   "group": null,
+   "status": "client"
+  },
+  "校长信箱": {
+   "url": "https://dqjy.online-office.net/team/app/5a027a692da9b2d812282f0d/flow/todo",
+   "group": null,
+   "status": "external"
+  }
+ }
+}
