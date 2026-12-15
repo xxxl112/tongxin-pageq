@@ -78,6 +78,11 @@ import time as _time
 LOG_CTX = {}
 QUERY_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "queries.jsonl")
 
+try:                      # 本地模型接线（可选）：没装或没起 ollama 时退回纯关键词
+    import llm as _llm
+except Exception:
+    _llm = None
+
 
 def load_flows():
     p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flows.json")
@@ -123,6 +128,9 @@ def _flog(_=None):
                 (_time.time() - LOG_CTX.get("t0", _time.time())), 1),
             "chars": LOG_CTX.get("chars", 0),
             "school": LOG_CTX.get("school", ""),
+            "route": LOG_CTX.get("route", ""),
+            "llm": LOG_CTX.get("llm", ""),
+            "answer": LOG_CTX.get("answer", ""),
         }
         with open(QUERY_LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -153,6 +161,13 @@ def print_stats():
     for ask, n in cnt.most_common(10):
         ok = sum(1 for r in rows if r["ask"] == ask and r.get("rc") == 0)
         print(f"  {n:>3} 次  成功 {ok}/{n}  {ask}")
+    print("\n-- 命中来源（关键词 / 本地模型 / 没命中）")
+    src = collections.Counter()
+    for r in rows:
+        src[r.get("route") or ("kw" if r.get("flow") else "none")] += 1
+    label = {"kw": "关键词", "llm": "本地模型", "named": "--flow 点名", "none": "没命中"}
+    for k, n in src.most_common():
+        print(f"  {n:>3} 次  {label.get(k, k)}")
     print("\n-- 没命中流程的（该补关键词或加流程）")
     miss = [r["ask"] for r in rows if not r.get("flow")]
     for ask, n in collections.Counter(miss).most_common(10):
@@ -497,6 +512,9 @@ def main():
     ap.add_argument("--no-shot", action="store_true", help="不截图，只要文字（最快）")
     ap.add_argument("--net", action="store_true", help="顺手存这页调过的接口 JSON（同名 .json）")
     ap.add_argument("--ask", default="", help="用一句话查：按 flows.json 的关键词命中常用流程")
+    ap.add_argument("--no-llm", action="store_true", help="关键词没命中时也不问本地模型（纯关键词模式）")
+    ap.add_argument("--llm-model", default="", help="指定本地模型名，默认自动挑（也可用环境变量 PAGEQ_LLM）")
+    ap.add_argument("--answer", action="store_true", help="取到页面后，让本地模型只依据页面正文把问题答成一句话")
     ap.add_argument("--flow", default="", help="直接点名流程（--flows 看全部）")
     ap.add_argument("--flows", action="store_true", help="列出固化的常用流程")
     ap.add_argument("--stats", action="store_true", help="看查询记录：最常问什么、哪些没命中、哪步慢")
@@ -519,14 +537,30 @@ def main():
         return
 
     if a.ask or a.flow:
-        name, flow = (a.flow, flows.get(a.flow)) if a.flow else pick_flow(flows, a.ask)
+        how_hit = "named"
+        if a.flow:
+            name, flow = a.flow, flows.get(a.flow)
+        else:
+            name, flow = pick_flow(flows, a.ask)
+            how_hit = "kw"
+            if not name and not a.no_llm and _llm:
+                t_llm = _time.time()
+                got = _llm.pick_flow(a.ask, flows, a.llm_model)
+                if got and got in flows:
+                    name, flow, how_hit = got, flows[got], "llm"
+                    LOG_CTX["llm"] = _llm.pick_model(a.llm_model)
+                    print(f"== 关键词没命中，本地模型判断为「{name}」"
+                          f"（{_llm.pick_model(a.llm_model)}，{round(_time.time() - t_llm, 2)}s）",
+                          file=sys.stderr)
         LOG_CTX["ask"] = a.ask or a.flow
         LOG_CTX["t0"] = _time.time()
         LOG_CTX["flow"] = name or ""
+        LOG_CTX["route"] = how_hit
         if not flow:
             LOG_CTX["rc"] = 3
-            print(f'!! 没命中任何流程：「{a.ask}」。可用流程见 pageq --flows，'
-                  f'或在 flows.json 里给它加个关键词')
+            why = "关键词没命中，且没开本地模型兜底" if a.no_llm else "关键词和本地模型都没挑出来"
+            print(f'!! 没命中任何流程：「{a.ask}」（{why}）。'
+                  f'可用流程见 pageq --flows，或在 flows.json 里给它加个关键词')
             return
         if flow.get("cmd"):
             import subprocess
@@ -768,6 +802,29 @@ def main():
                     print("     !! 抓取失败，重跑一次这个应用")
                 if a.school and not r["school"]:
                     print(f"     !! 指定了机构「{a.school}」，但没认出页面校区，看截图确认", file=sys.stderr)
+        if a.answer and results:
+            r0 = results[0]
+            body = ""
+            try:
+                if r0.get("txt") and os.path.exists(r0["txt"]):
+                    body = open(r0["txt"], encoding="utf-8").read()
+            except Exception:
+                body = ""
+            if not _llm:
+                print("== --answer 需要本地模型：没找到 llm.py，先 update 一次")
+            elif not body.strip():
+                print(f"== --answer：{r0['app']} 没读到正文，答不了（看截图）")
+            else:
+                mname = _llm.pick_model(a.llm_model)
+                if not mname:
+                    print("== --answer：本机 ollama 没起来或没装模型，跳过")
+                else:
+                    t_ans = _time.time()
+                    txt_ans = _llm.answer(a.ask or a.flow, body, a.llm_model)
+                    print(f"== 本地模型读「{r0['app']}」作答（{mname}，"
+                          f"{round(_time.time() - t_ans, 1)}s）：")
+                    print("   " + ("\n   ".join(txt_ans.splitlines()) if txt_ans else "（没给出回答）"))
+                    LOG_CTX["answer"] = txt_ans[:200]
         try:
             b.close()
         except Exception:

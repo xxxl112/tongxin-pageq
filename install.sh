@@ -10,6 +10,7 @@ mkdir -p "$DEST/shots"
 cp "$SRC/pageq.py" "$SRC/routes.json" "$SRC/VERSION" "$DEST/"
 [ -f "$SRC/flows.json" ] && cp "$SRC/flows.json" "$DEST/"
 [ -f "$SRC/my_course_api.py" ] && cp "$SRC/my_course_api.py" "$DEST/"
+[ -f "$SRC/llm.py" ] && cp "$SRC/llm.py" "$DEST/"
 chmod +x "$DEST/pageq.py"
 
 # 解释器：优先用本工具自己的 .venv，其次 PYTHON 环境变量，再次本机已有的带 playwright 的 python。
