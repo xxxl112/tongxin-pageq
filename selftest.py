@@ -102,8 +102,11 @@ def score_routing(flows, use_llm=True, model=""):
 
 
 def check_log(limit=200):
-    p = os.path.join(HERE, "queries.jsonl")
-    if not os.path.exists(p):
+    # 日志是「装好的 pageq」写的，可能在安装目录；仓里那份是开发时留下的，两个都看
+    cands = [os.path.join(HERE, "queries.jsonl"),
+             os.path.expanduser("~/.local/share/tongxin-pageq/queries.jsonl")]
+    p = next((c for c in cands if os.path.exists(c)), "")
+    if not p:
         return {"total": 0}
     rows = []
     for line in open(p, encoding="utf-8"):
@@ -254,7 +257,10 @@ def main():
         tips.append(f"修流程表：{flow_bad[0]}")
     for r in wrong:
         tips.append(f"问法「{r['q']}」被判成「{r['got']}」，期望「{r['want'] or '未命中'}」——补关键词或调提示词")
+    import pageq as _Q
     for q, n in sorted(log.get("miss", {}).items(), key=lambda x: -x[1])[:3]:
+        if _Q.pick_flow(flows, q)[0]:
+            continue        # 当时没命中，但现在关键词已经补上了，别再报
         tips.append(f"日志里「{q}」问了 {n} 次都没命中，值得加进 flows.json")
     if full:
         for s in full["slow"][:3]:
