@@ -208,47 +208,75 @@ def school_of(lines):
     return ""
 
 
-def wait_settle(page, timeout_ms=12000, quiet=2):
+def wait_settle(page, timeout_ms=12000, quiet=3, step=350):
     """等页面「不再变化」：连续几次采样文字长度一样就算稳定。
     比固定睡眠准：慢页面（表格/图表后到）能等到，快页面也不会白等。
     """
-    last, same, waited = -1, 0, 0
+    last, same, waited, n = "", 0, 0, 0
     while waited < timeout_ms:
         try:
-            n = len(page.inner_text("body"))
+            t = page.inner_text("body")
         except Exception:
-            n = 0
-        if n == last and n > 100:
+            t = ""
+        n = len(t)
+        # 数字一律抹成 0：页面上的时钟/倒计时/排号会一直变，按字数判定会白等到超时
+        sig = re.sub(r"\d+", "0", t)[:20000]
+        if sig == last and n >= 20:   # 20 字以下视为还没渲染出来，继续等
             same += 1
         else:
             same = 0
-        last = n
+        last = sig
+        if waited >= 6000 and n < 20:      # 6 秒还是空壳，基本是这页自己报错，别等满 12 秒
+            return n
         if same >= quiet:
             return n
-        page.wait_for_timeout(700)
-        waited += 700
-    return last
+        page.wait_for_timeout(step)
+        waited += step
+    return n
 
 
-def grab(page, url, name, out, shot_dir, keep_menu=False, fallback_school=""):
-    page.goto(BASE + "/front/pc/" + url, wait_until="domcontentloaded")
-    try:
-        page.wait_for_load_state("domcontentloaded", timeout=8000)
-    except Exception:
-        pass
+def grab(page, url, name, out, shot_dir, keep_menu=False, fallback_school="", scroll=True,
+         shot=True, net=False):
+    shot_on, net_bucket = shot, None
+    if net:
+        net_bucket = []
+        def _on_resp(r):
+            try:
+                ct = (r.headers or {}).get("content-type", "")
+                if ("json" in ct.lower() and r.request.resource_type in ("xhr", "fetch")
+                        and len(net_bucket) < 80):
+                    t = r.text()
+                    if len(t) > 80:
+                        net_bucket.append({"url": r.url, "data": t[:150000]})
+            except Exception:
+                pass
+        page.on("response", _on_resp)
+    # wait_until=commit：HTML 一到就走，后面用「文字不再变」判内容，比等 domcontentloaded 快
+    page.goto(BASE + "/front/pc/" + url, wait_until="commit")
     wait_settle(page)
-    # 滚动触发懒加载
-    for _ in range(2):
-        page.mouse.wheel(0, 900)
-        page.wait_for_timeout(500)
-    page.mouse.wheel(0, -4000)
-    page.wait_for_timeout(400)
+    # 懒加载：只有页面明显长于视口才滚，滚一次就够（原来固定滚 2 次睡 1.4 秒）
+    try:
+        need = page.evaluate("() => (document.scrollingElement?document.scrollingElement.scrollHeight:0) "
+                             "> window.innerHeight * 1.2")
+    except Exception:
+        need = False
+    if need and scroll:
+        page.mouse.wheel(0, 1200)
+        page.wait_for_timeout(280)
+        page.mouse.wheel(0, -6000)
+        page.wait_for_timeout(120)
 
     shot = os.path.join(shot_dir, f"{name}-{out}.png")
-    try:
-        page.screenshot(path=shot, full_page=True)
-    except Exception:
-        page.screenshot(path=shot)
+    if shot_on:
+        try:
+            page.screenshot(path=shot, full_page=True)
+        except Exception:
+            try:
+                page.screenshot(path=shot)
+            except Exception:
+                shot = ""
+    else:
+        shot = ""
     raw = page.inner_text("body")
     if len(raw) < 300:
         try:
@@ -262,24 +290,33 @@ def grab(page, url, name, out, shot_dir, keep_menu=False, fallback_school=""):
     body = raw if keep_menu else (page.evaluate(CHROME_JS) or raw)
     lines = clean(body)
 
-    # 只读到菜单、正文没出来：多等一会儿再看一眼（慢接口/慢表格常见）
+    # 只读到菜单、正文没出来（首屏 JS 分片没下完最常见）：硬重载一次再等，别干等
     if len("".join(lines)) < 60:
-        page.wait_for_timeout(3000)
-        try:
-            page.wait_for_load_state("networkidle", timeout=3000)
-        except Exception:
-            pass
-        raw2 = page.inner_text("body")
-        body2 = raw2 if keep_menu else (page.evaluate(CHROME_JS) or raw2)
-        lines2 = clean(body2)
-        if len(lines2) > len(lines):
-            lines = lines2
-            raw_lines = clean(raw2)
-            school = school or school_of(raw_lines)
+        for attempt in range(2):
             try:
-                page.screenshot(path=shot, full_page=True)
+                if attempt == 0:
+                    page.reload(wait_until="commit")
+                else:
+                    page.goto(BASE + "/front/pc/" + url, wait_until="commit")
             except Exception:
                 pass
+            wait_settle(page, timeout_ms=6000, quiet=3, step=300)
+            raw2 = page.inner_text("body")
+            body2 = raw2 if keep_menu else (page.evaluate(CHROME_JS) or raw2)
+            lines2 = clean(body2)
+            if len(lines2) > len(lines):
+                lines = lines2
+                raw_lines = clean(raw2)
+                school = school or school_of(raw_lines)
+                if shot_on:
+                    try:
+                        page.screenshot(path=shot, full_page=True)
+                    except Exception:
+                        pass
+            if len("".join(lines)) >= 60:
+                break
+            if len("".join(lines)) < 20:
+                break                          # 两次都还是空壳：不再耗第二次的 6 秒
 
     # 被踢回首页/别的应用时留个记号（路由文件名没出现在地址里）
     route_file = url.split("#")[0].split("?")[0]
@@ -287,13 +324,60 @@ def grab(page, url, name, out, shot_dir, keep_menu=False, fallback_school=""):
     landed = page.url.split("#")[0]
     if expect and expect not in landed:
         lines = [f"!! 可能被跳转：期望 {expect}，实际停在 {landed}"] + lines
-    txt = shot[:-4] + ".txt"
+    txt = (shot[:-4] if shot else os.path.join(shot_dir, f"{name}-{out}")) + ".txt"
     head = [f"# 应用：{name}",
             f"# 学校：{school or fallback_school or '未识别（看截图确认）'}",
             f"# 时间：{dt.datetime.now():%Y-%m-%d %H:%M:%S}",
             f"# 地址：{url}", ""]
     open(txt, "w").write("\n".join(head + lines))
+    if net and net_bucket:
+        try:
+            open(txt[:-4] + ".json", "w", encoding="utf-8").write(
+                json.dumps(net_bucket, ensure_ascii=False, indent=1))
+        except Exception:
+            pass
     return shot, txt, lines, school or fallback_school, len("".join(lines))
+
+
+def eval_page(page, name, url, out_tag, out_dir, keep_menu, fallback_school, scroll,
+              shot=True, net=False):
+    """跑一个页面，返回结果 dict。并行/串行都用它。"""
+    t1 = dt.datetime.now()
+    shot, txt, lines, school, chars = grab(page, url, name, out_tag, out_dir,
+                                           keep_menu, fallback_school, scroll, shot, net)
+    secs = round((dt.datetime.now() - t1).total_seconds(), 1)
+    hit = [w for w in BAD_WORDS if w in "\n".join(lines[:60])]
+    redirect = any(x.startswith("!! 可能被跳转") for x in lines[:1])
+    status = "bad" if hit else ("redirect" if redirect else ("thin" if chars < 40 else "ok"))
+    return {"app": name, "status": status, "lines": len(lines), "chars": chars,
+            "secs": secs, "school": school, "png": shot, "txt": txt, "flags": hit,
+            "_head": lines[:3]}
+
+
+def run_worker(idxs, todo, sp, out_dir, keep_menu, scroll, out_tag, fallback_school,
+               shot=True, net=False):
+    """一个线程 = 一套独立浏览器（复用同一登录态），跑分配到的页面。"""
+    from playwright.sync_api import sync_playwright
+    got = []
+    with sync_playwright() as pw:
+        br = pw.chromium.launch(headless=True)
+        ctx = br.new_context(viewport={"width": 1600, "height": 1000}, device_scale_factor=2,
+                             storage_state=sp)
+        pg = ctx.new_page()
+        pg.on("dialog", lambda d: d.dismiss())
+        for i in idxs:
+            name, url = todo[i]
+            try:
+                r = eval_page(pg, name, url, out_tag, out_dir, keep_menu, fallback_school,
+                              scroll, shot, net)
+            except Exception as e:
+                r = {"app": name, "status": "error", "lines": 0, "chars": 0, "secs": 0,
+                     "school": fallback_school, "png": "", "txt": "", "flags": [],
+                     "_head": [f"!! 抓取异常：{str(e)[:100]}"]}
+            r["school"] = r["school"] or fallback_school
+            got.append((i, r))
+        br.close()
+    return got
 
 
 def main():
@@ -310,6 +394,13 @@ def main():
     ap.add_argument("--keep-menu", action="store_true", help="保留左侧菜单/顶栏文字")
     ap.add_argument("--relogin", action="store_true", help="忽略已存的登录态，重新登录一次")
     ap.add_argument("--manual", action="store_true", help="开可见浏览器人工登录（扫码也行），成功后记住登录态")
+    ap.add_argument("--jobs", type=int, default=0,
+                    help="并发页数（默认按页数自动：1~4）。平台风控敏感时可设 1")
+    ap.add_argument("--no-scroll", action="store_true", help="不滚页面（知道没懒加载时更快）")
+    ap.add_argument("--no-shot", action="store_true", help="不截图，只要文字（最快）")
+    ap.add_argument("--net", action="store_true", help="顺手存这页调过的接口 JSON（同名 .json）")
+    ap.add_argument("--cache", type=int, default=0, metavar="秒",
+                    help="这么多秒内取过就直接用上次结果，不再开浏览器（如 --cache 600）")
     a = ap.parse_args()
 
     if a.version:
@@ -346,6 +437,40 @@ def main():
             print(json.dumps(skipped, ensure_ascii=False))
         sys.exit(0 if not skipped else 2)
 
+    results = []
+    order_names = [n for n, _ in todo]
+    cache_file = os.path.join(a.out, ".cache.json")
+    cached = {}
+    if a.cache > 0:
+        prev = {}
+        if os.path.exists(cache_file):
+            try:
+                prev = json.load(open(cache_file))
+            except Exception:
+                prev = {}
+        now_ts = dt.datetime.now().timestamp()
+        keep = []
+        for name, url in todo:
+            c = prev.get(name)
+            if c and now_ts - c.get("ts", 0) <= a.cache and os.path.exists(c.get("txt", "") or ""):
+                cached[name] = c
+            else:
+                keep.append((name, url))
+        if cached and not a.json:
+            print(f"== {len(cached)} 个直接用 {a.cache}s 内的旧结果，不再开浏览器")
+        todo = keep
+        if not todo:
+            for n in order_names:
+                c = dict(cached[n]); c["cached"] = True
+                results.append(c)
+            if a.json:
+                print(json.dumps(results, ensure_ascii=False))
+            else:
+                for n in order_names:
+                    c = cached[n]
+                    print(f"OK [{n}] {c.get('chars',0)}字（缓存）  截图：{c.get('png') or '（无）'}")
+            return
+
     try:
         from playwright.sync_api import sync_playwright
     except ModuleNotFoundError:
@@ -361,7 +486,6 @@ def main():
         find_acct(a.acct)          # 没有账号文件且不是人工登录：按原样报错退出
     os.makedirs(a.out, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    results = []
 
     sp = session_path()
     have_state = os.path.exists(sp) and not a.relogin
@@ -400,32 +524,109 @@ def main():
 
         out_tag = stamp if len(todo) == 1 else f"{stamp}-{len(todo)}个"
         last_school = base_school
-        for i, (name, url) in enumerate(todo, 1):
-            t1 = dt.datetime.now()
-            shot, txt, lines, school, chars = grab(pg, url, name, out_tag, a.out, a.keep_menu, last_school)
-            secs = round((dt.datetime.now() - t1).total_seconds(), 1)
-            school = school or last_school
-            last_school = school
-            hit = [w for w in BAD_WORDS if w in "\n".join(lines[:60])]
-            redirect = any(x.startswith("!! 可能被跳转") for x in lines[:1])
-            status = "bad" if hit else ("redirect" if redirect else ("thin" if chars < 40 else "ok"))
-            r = {"app": name, "status": status, "lines": len(lines), "chars": chars, "secs": secs,
-                 "school": school, "png": shot, "txt": txt, "flags": hit}
-            results.append(r)
-            if a.school and r["school"] and a.school not in r["school"]:
-                print(f'!! {name}：想切「{a.school}」，页面显示「{r["school"]}」', file=sys.stderr)
+
+        # 并发数：默认按页数自动，超过 6 页就并发，最多 4 路；--jobs N 可覆盖
+        jobs = a.jobs if a.jobs > 0 else (1 if len(todo) <= 3 else min(4, max(2, len(todo) // 8)))
+        jobs = max(1, min(jobs, len(todo)))
+
+        if jobs == 1:
+            got = []
+            for i in range(len(todo)):
+                name, url = todo[i]
+                try:
+                    r = eval_page(pg, name, url, out_tag, a.out, a.keep_menu, last_school,
+                                  not a.no_scroll, not a.no_shot, a.net)
+                except Exception as e:
+                    r = {"app": name, "status": "error", "lines": 0, "chars": 0, "secs": 0,
+                         "school": last_school, "png": "", "txt": "", "flags": [],
+                         "_head": [f"!! 抓取异常：{str(e)[:100]}"]}
+                r["school"] = r["school"] or last_school
+                last_school = r["school"]
+                got.append((i, r))
+        else:
+            b.close()   # 登录这个浏览器不用了，交给各 worker 各自开（共用同一登录态）
+            from concurrent.futures import ThreadPoolExecutor
+            chunks = [[] for _ in range(jobs)]
+            for i in range(len(todo)):
+                chunks[i % jobs].append(i)
             if not a.json:
-                mark = {"ok": "OK ", "thin": "~~ "}.get(status, "!! ")
-                print(f"{mark}[{i}/{len(todo)}] {name}  {secs}s  {len(lines)}行/{chars}字  学校：{r['school'] or '未识别'}")
-                print("     页面顶部：", " / ".join(lines[:3]) if lines else "（空）")
-                print("     截图：", shot)
-                if hit:
-                    print("     !! 命中错误词：", ",".join(hit))
-                if redirect:
+                print(f"== 并发 {jobs} 路（{len(todo)} 个页面）")
+            got = []
+            with ThreadPoolExecutor(max_workers=jobs) as ex:
+                futs = [ex.submit(run_worker, ch, todo, sp, a.out, a.keep_menu,
+                                  not a.no_scroll, out_tag, base_school,
+                                  not a.no_shot, a.net)
+                        for ch in chunks if ch]
+                for f in futs:
+                    got.extend(f.result())
+            got.sort(key=lambda x: x[0])
+            # 并发下偶有 JS 分片没下完的页面（solo 跑就正常）：掐到的串行再补一轮
+            # 只补「读到一点但没读全」的（并发抢带宽的典型症状）；
+            # 正文 <20 字的多半是页面本身报错（如缺 appId）、补跑也没用，别浪费时间
+            weak = [i for i, r in got if r["status"] in ("thin", "error")]
+            if weak:
+                if not a.json:
+                    print(f"== 有 {len(weak)} 个没读到正文，串行补跑一轮")
+                with ThreadPoolExecutor(max_workers=1) as _ex1:   # 主线程已在 sync_playwright 里，只能另开线程跑
+                    retry = dict(_ex1.submit(run_worker, weak, todo, sp, a.out, a.keep_menu,
+                                             not a.no_scroll, out_tag, base_school,
+                                             not a.no_shot, a.net).result())
+                merged = []
+                for i, r in got:
+                    r2 = retry.get(i)
+                    if r2 and r2.get("chars", 0) > r.get("chars", 0):
+                        r = r2
+                    merged.append((i, r))
+                got = merged
+
+        by = {}
+        for _, r in got:
+            by[r["app"]] = r
+        for n in order_names:
+            if n in cached:
+                c = dict(cached[n])
+                c["cached"] = True
+                results.append(c)
+            elif n in by:
+                results.append(by[n])
+
+        if a.cache > 0:
+            try:
+                prev = json.load(open(cache_file)) if os.path.exists(cache_file) else {}
+            except Exception:
+                prev = {}
+            for r in results:
+                if r.get("cached"):
+                    continue
+                prev[r["app"]] = {"ts": dt.datetime.now().timestamp(), "png": r["png"],
+                                  "txt": r["txt"], "chars": r["chars"], "lines": r["lines"],
+                                  "status": r["status"], "school": r["school"],
+                                  "flags": r["flags"], "secs": r["secs"], "_head": r["_head"]}
+            try:
+                open(cache_file, "w", encoding="utf-8").write(json.dumps(prev, ensure_ascii=False))
+            except Exception:
+                pass
+
+        if not a.json:
+            for pos, r in enumerate(results, 1):
+                mark = {"ok": "OK ", "thin": "~~ "}.get(r["status"], "!! ")
+                print(f"{mark}[{pos}/{len(todo)}] {r['app']}  {r['secs']}s  {r['lines']}行/{r['chars']}字  学校：{r['school'] or '未识别'}")
+                print("     页面顶部：", " / ".join(r["_head"]) if r.get("_head") else "（空）")
+                print("     截图：", r["png"] or "（无）")
+                if r["flags"]:
+                    print("     !! 命中错误词：", ",".join(r["flags"]))
+                if r["status"] == "redirect":
                     print("     !! 页面被跳转，这张可能不是这个应用，看一眼截图")
-                if status == "thin":
+                if r["status"] == "thin":
                     print("     ~~ 正文很少：这账号可能没数据，或数据在图表/画布里，以截图为准")
-        b.close()
+                if r["status"] == "error":
+                    print("     !! 抓取失败，重跑一次这个应用")
+                if a.school and r["school"] and a.school not in r["school"]:
+                    print(f"     !! 想切「{a.school}」，页面显示「{r['school']}」", file=sys.stderr)
+        try:
+            b.close()
+        except Exception:
+            pass
 
     if a.json:
         print(json.dumps({"version": open(os.path.join(HERE, "VERSION")).read().strip()
