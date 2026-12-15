@@ -4,13 +4,10 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-# 先问出 main 的最新提交 sha，再按 sha 下文件：
-# jsDelivr 的 @main 会被缓存十几小时（拿到的还是旧版），@<sha> 是永久地址，不会旧。
-REPO="xxxl112/tongxin-pageq"
-ZIP=""
-RAW=""
-RAW2="https://raw.githubusercontent.com/$REPO/main"
-FILES=(pageq.py routes.json VERSION README.md CHANGELOG.md update.sh install.sh
+RAW="https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main"
+RAW2="https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main"
+ZIP="https://codeload.github.com/xxxl112/tongxin-pageq/zip/refs/heads/main"
+FILES=(pageq.py routes.json VERSION README.md CHANGELOG.md install.sh
        autoupdate.sh install-autoupdate.sh mirror.sh install.command
        install-windows.ps1 update-windows.ps1)
 GET="curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 90"
@@ -19,19 +16,6 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 ok=0
 echo "== 取最新版本"
-SHA="$(curl -fsSL --connect-timeout 10 --max-time 20 \
-        -H 'Accept: application/vnd.github+json' \
-        "https://api.github.com/repos/$REPO/git/ref/heads/main" 2>/dev/null \
-      | sed -n 's/.*"sha": *"\([0-9a-f]\{40\}\)".*/\1/p' | head -1 || true)"
-if [ -n "${SHA:-}" ]; then
-  ZIP="https://codeload.github.com/$REPO/zip/$SHA"
-  RAW="https://cdn.jsdelivr.net/gh/$REPO@$SHA"
-  echo "   最新提交 ${SHA:0:8}"
-else
-  echo "   问不到最新提交（api.github.com 不通），退回 @main"
-  ZIP="https://codeload.github.com/$REPO/zip/refs/heads/main"
-  RAW="https://cdn.jsdelivr.net/gh/$REPO@main"
-fi
 
 # 1) 整包 zip
 if $GET "$ZIP" -o "$TMP/main.zip" && unzip -q "$TMP/main.zip" -d "$TMP" 2>/dev/null; then
@@ -80,5 +64,11 @@ INST="$(cat "$HOME/.local/share/tongxin-pageq/VERSION" 2>/dev/null || echo '未�
 if [ "$NEW" = "$INST" ]; then echo "== 版本 $NEW 已是最新（仍覆盖安装一次，防止文件损坏）"
 else echo "== 已更新 $INST -> $NEW"; fi
 bash ./install.sh
+# update.sh 自己不就地覆盖（边跑边改会把脚本写坏）：先放到临时位置，进程退出后再替换
+if [ -n "${SRC:-}" ] && [ -f "$SRC/update.sh" ] && [ -f "$SRC/update-windows.ps1" ]; then
+  NEWSH="/tmp/pageq-update-$$.sh"
+  cp -f "$SRC/update.sh" "$NEWSH"
+  ( sleep 1; mv -f "$NEWSH" "$PWD/update.sh" && chmod +x "$PWD/update.sh" ) >/dev/null 2>&1 &
+fi
 echo
 echo "== 已到 $(cat VERSION)，直接 pageq --app 应用名 就能用"
