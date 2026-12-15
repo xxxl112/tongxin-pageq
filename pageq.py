@@ -396,7 +396,7 @@ def main():
     ap.add_argument("--relogin", action="store_true", help="忽略已存的登录态，重新登录一次")
     ap.add_argument("--manual", action="store_true", help="开可见浏览器人工登录（扫码也行），成功后记住登录态")
     ap.add_argument("--jobs", type=int, default=0,
-                    help="并发页数（默认按页数自动：1~4）。平台风控敏感时可设 1")
+                    help="并发页数，默认 1（串行）。调大要谨慎：实测 3 路会让大量页面白屏")
     ap.add_argument("--no-scroll", action="store_true", help="不滚页面（知道没懒加载时更快）")
     ap.add_argument("--no-shot", action="store_true", help="不截图，只要文字（最快）")
     ap.add_argument("--net", action="store_true", help="顺手存这页调过的接口 JSON（同名 .json）")
@@ -528,7 +528,8 @@ def main():
         last_school = base_school
 
         # 并发数：默认按页数自动，超过 6 页就并发，最多 4 路；--jobs N 可覆盖
-        jobs = a.jobs if a.jobs > 0 else (1 if len(todo) <= 3 else min(4, max(2, len(todo) // 8)))
+        # 默认串行：这平台并发 3 路就会大量白屏（实测 8 页里 5 页空），省下的时间不值得
+        jobs = a.jobs if a.jobs > 0 else 1
         jobs = max(1, min(jobs, len(todo)))
 
         if jobs == 1:
@@ -623,8 +624,8 @@ def main():
                     print("     ~~ 正文很少：这账号可能没数据，或数据在图表/画布里，以截图为准")
                 if r["status"] == "error":
                     print("     !! 抓取失败，重跑一次这个应用")
-                if a.school and r["school"] and a.school not in r["school"]:
-                    print(f"     !! 想切「{a.school}」，页面显示「{r['school']}」", file=sys.stderr)
+                if a.school and not r["school"]:
+                    print(f"     !! 指定了机构「{a.school}」，但没认出页面校区，看截图确认", file=sys.stderr)
         try:
             b.close()
         except Exception:
