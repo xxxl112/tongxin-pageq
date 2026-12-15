@@ -70,6 +70,98 @@ IFRAME_JS = r"""
 """
 
 
+
+# ---------- 常用流程 / 查询日志 ----------
+import atexit
+import time as _time
+
+LOG_CTX = {}
+QUERY_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "queries.jsonl")
+
+
+def load_flows():
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flows.json")
+    if not os.path.exists(p):
+        return {}
+    try:
+        return json.load(open(p, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def pick_flow(flows, text):
+    """按流程名或关键词命中；返回 (名字, 流程定义)。"""
+    if not text:
+        return "", None
+    if text in flows:
+        return text, flows[text]
+    hits = []
+    for name, f in flows.items():
+        if name.startswith("_"):
+            continue
+        for kw in f.get("keywords", []):
+            if kw and kw in text:
+                hits.append((len(kw), name, f))
+    if not hits:
+        return "", None
+    hits.sort(reverse=True)
+    return hits[0][1], hits[0][2]
+
+
+def _flog(_=None):
+    """一条查询记一行，--stats 用它看常见问题和失败率。"""
+    if not LOG_CTX.get("ask"):
+        return
+    try:
+        rec = {
+            "ts": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "ask": LOG_CTX["ask"],
+            "flow": LOG_CTX.get("flow", ""),
+            "app": LOG_CTX.get("app", ""),
+            "rc": LOG_CTX.get("rc", 0),
+            "secs": LOG_CTX.get("secs") or round(
+                (_time.time() - LOG_CTX.get("t0", _time.time())), 1),
+            "chars": LOG_CTX.get("chars", 0),
+            "school": LOG_CTX.get("school", ""),
+        }
+        with open(QUERY_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+atexit.register(_flog)
+
+
+def print_stats():
+    if not os.path.exists(QUERY_LOG):
+        print("还没有查询记录（先用 pageq --ask \"今日值周数据\" 查几次）")
+        return
+    rows = []
+    for line in open(QUERY_LOG, encoding="utf-8"):
+        try:
+            rows.append(json.loads(line))
+        except Exception:
+            pass
+    if not rows:
+        print("查询日志是空的")
+        return
+    import collections
+    print(f"== 共 {len(rows)} 次查询")
+    cnt = collections.Counter(r["ask"] for r in rows)
+    print("\n-- 最常问的（按原话）")
+    for ask, n in cnt.most_common(10):
+        ok = sum(1 for r in rows if r["ask"] == ask and r.get("rc") == 0)
+        print(f"  {n:>3} 次  成功 {ok}/{n}  {ask}")
+    print("\n-- 没命中流程的（该补关键词或加流程）")
+    miss = [r["ask"] for r in rows if not r.get("flow")]
+    for ask, n in collections.Counter(miss).most_common(10):
+        print(f"  {n:>3} 次  {ask}")
+    print("\n-- 最慢的（该优化等待）")
+    for r in sorted(rows, key=lambda x: -float(x.get("secs") or 0))[:5]:
+        print(f"  {r.get('secs')}s  {r['ask']} -> {r.get('app') or r.get('flow')}")
+
+
 def find_acct(cli):
     if cli and os.path.exists(cli):
         return cli
@@ -170,14 +262,18 @@ def session_path():
 
 def try_reuse(page):
     """用存下的登录态试进首页：没被弹回登录页就算还有效。"""
-    try:
-        page.goto(BASE + "/front/pc/home", wait_until="domcontentloaded", timeout=25000)
-        page.wait_for_timeout(1500)
-        if "sign-in" in page.url:
-            return False
-        return len(page.inner_text("body")) > 200
-    except Exception:
-        return False
+    for i in range(2):
+        try:
+            page.goto(BASE + "/front/pc/home", wait_until="domcontentloaded", timeout=25000)
+            for _ in range(6):                       # 最多再等 3 秒，别因为首屏慢就判失效
+                page.wait_for_timeout(500)
+                if "sign-in" in page.url:
+                    break
+                if len(page.inner_text("body")) > 200:
+                    return True
+        except Exception:
+            pass
+    return False
 
 
 def manual_login(page):
@@ -400,9 +496,51 @@ def main():
     ap.add_argument("--no-scroll", action="store_true", help="不滚页面（知道没懒加载时更快）")
     ap.add_argument("--no-shot", action="store_true", help="不截图，只要文字（最快）")
     ap.add_argument("--net", action="store_true", help="顺手存这页调过的接口 JSON（同名 .json）")
+    ap.add_argument("--ask", default="", help="用一句话查：按 flows.json 的关键词命中常用流程")
+    ap.add_argument("--flow", default="", help="直接点名流程（--flows 看全部）")
+    ap.add_argument("--flows", action="store_true", help="列出固化的常用流程")
+    ap.add_argument("--stats", action="store_true", help="看查询记录：最常问什么、哪些没命中、哪步慢")
     ap.add_argument("--cache", type=int, default=0, metavar="秒",
                     help="这么多秒内取过就直接用上次结果，不再开浏览器（如 --cache 600）")
     a = ap.parse_args()
+
+    if a.stats:
+        print_stats()
+        return
+
+    flows = load_flows()
+    if a.flows:
+        for k, v in flows.items():
+            if k.startswith("_"):
+                continue
+            how = v.get("app") or "脚本"
+            kw = "、".join(v.get("keywords", [])[:5])
+            print(f"{k}\t{how}\t{kw}")
+        return
+
+    if a.ask or a.flow:
+        name, flow = (a.flow, flows.get(a.flow)) if a.flow else pick_flow(flows, a.ask)
+        LOG_CTX["ask"] = a.ask or a.flow
+        LOG_CTX["t0"] = _time.time()
+        LOG_CTX["flow"] = name or ""
+        if not flow:
+            LOG_CTX["rc"] = 3
+            print(f'!! 没命中任何流程：「{a.ask}」。可用流程见 pageq --flows，'
+                  f'或在 flows.json 里给它加个关键词')
+            return
+        if flow.get("cmd"):
+            import subprocess
+            import time as _t
+            cmd = [c.format(python=sys.executable,
+                            here=os.path.dirname(os.path.abspath(__file__))) for c in flow["cmd"]]
+            t0 = _t.time()
+            rc = subprocess.call(cmd)
+            LOG_CTX["rc"] = rc
+            LOG_CTX["secs"] = round(_t.time() - t0, 1)
+            return
+        a.app = [flow["app"]]
+        LOG_CTX["app"] = flow["app"]
+        print(f"== 流程「{name}」→ 应用「{flow['app']}」", file=sys.stderr)
 
     if a.version:
         p = os.path.join(HERE, "VERSION")
@@ -415,6 +553,7 @@ def main():
             print(k)
         return
 
+    _t_start = dt.datetime.now()
     jobs = [(n, route_of(n), n) for n in a.app]
     if a.url:
         jobs.append((a.name or "page", a.url, a.name or "page"))
@@ -464,6 +603,9 @@ def main():
             for n in order_names:
                 c = dict(cached[n]); c["cached"] = True
                 results.append(c)
+            LOG_CTX["chars"] = sum(x.get("chars", 0) for x in results)
+            LOG_CTX["secs"] = round((dt.datetime.now() - _t_start).total_seconds(), 1)
+            LOG_CTX["school"] = (results[0].get("school") if results else "") or ""
             if a.json:
                 print(json.dumps({"version": (open(os.path.join(HERE, "VERSION")).read().strip() if os.path.exists(os.path.join(HERE, "VERSION")) else ""), "login_secs": 0, "login_how": "缓存命中（未开浏览器）",
                                   "results": results}, ensure_ascii=False))
