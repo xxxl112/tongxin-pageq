@@ -376,6 +376,7 @@ def run_worker(idxs, todo, sp, out_dir, keep_menu, scroll, out_tag, fallback_sch
                      "_head": [f"!! 抓取异常：{str(e)[:100]}"]}
             r["school"] = r["school"] or fallback_school
             got.append((i, r))
+            pg.wait_for_timeout(250)      # 留点间隔，别把平台打到限流（打热了会连续返回空页）
         br.close()
     return got
 
@@ -464,7 +465,8 @@ def main():
                 c = dict(cached[n]); c["cached"] = True
                 results.append(c)
             if a.json:
-                print(json.dumps(results, ensure_ascii=False))
+                print(json.dumps({"version": (open(os.path.join(HERE, "VERSION")).read().strip() if os.path.exists(os.path.join(HERE, "VERSION")) else ""), "login_secs": 0, "login_how": "缓存命中（未开浏览器）",
+                                  "results": results}, ensure_ascii=False))
             else:
                 for n in order_names:
                     c = cached[n]
