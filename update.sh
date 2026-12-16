@@ -7,7 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 RAW="https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main"
 RAW2="https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main"
 ZIP="https://codeload.github.com/xxxl112/tongxin-pageq/zip/refs/heads/main"
-FILES=(pageq.py llm.py selftest.py routes.json flows.json my_course_api.py VERSION README.md CHANGELOG.md install.sh
+FILES=(pageq.py llm.py selftest.py howto.json howto_sync.py routes.json flows.json my_course_api.py VERSION README.md CHANGELOG.md install.sh
        autoupdate.sh install-autoupdate.sh mirror.sh install.command
        install-windows.ps1 update-windows.ps1)
 GET="curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 90"

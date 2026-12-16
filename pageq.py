@@ -94,6 +94,73 @@ def load_flows():
         return {}
 
 
+HOWTO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "howto.json")
+OP_WORDS = ("怎么", "如何", "怎样", "在哪", "哪里", "步骤", "入口", "教程", "操作",
+            "设置", "添加", "新增", "修改", "删除", "导入", "导出", "发布", "发起",
+            "配置", "开通", "申请", "流程", "方法")
+
+
+def load_howto():
+    if not os.path.exists(HOWTO_FILE):
+        return []
+    try:
+        return json.load(open(HOWTO_FILE, encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def looks_like_howto(text):
+    return any(w in (text or "") for w in OP_WORDS)
+
+
+def clean_answer(t):
+    t = re.sub(r"<[^>]+>", " ", t or "")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+HOWTO_STOP = {"操作", "查看", "设置", "添加", "如何", "怎么", "使用", "管理",
+              "学生", "教师", "手机", "pc", "电脑", "功能", "应用", "班级", "学校"}
+
+
+def pick_howto(howto, text):
+    """在操作指引里按关键词打分，返回最贴合的一条（dict）或 None。"""
+    if not howto or not text:
+        return None
+    best, score = None, 0
+    for e in howto:
+        s = 0
+        nm = e.get("name") or ""
+        if nm and nm in text:
+            s += 10
+        for kw in (e.get("keywords") or []):
+            if kw and kw in text and kw.lower() not in HOWTO_STOP:
+                s += len(kw)
+        if e.get("typeName") and e["typeName"] in text:
+            s += 2
+        if s > score:
+            best, score = e, s
+    return best if score >= 3 else None
+
+
+def howto_text(e):
+    ans = clean_answer(e.get("answer", ""))
+    if ans.startswith("http"):
+        lines = [f"指引链接：{ans}"]
+        doc = e.get("doc_text", "")
+        if doc:
+            m = re.search(r"(?:操作路径|操作步骤|功能路径)[^\n]{0,150}", doc)
+            if m:
+                lines.append(m.group(0).strip())
+            lines.append("正文摘要：" + doc.replace("\n", " ")[:260])
+        return "\n   ".join(lines)
+    return ans
+
+
+def print_howto(e, extra=""):
+    print(f"== 操作指引：{e.get('name','')}（{e.get('typeName','')}）")
+    print("   " + howto_text(e) + ((" " + extra) if extra else ""))
+
+
 def pick_flow(flows, text):
     """按流程名或关键词命中；返回 (名字, 流程定义)。"""
     if not text:
@@ -529,12 +596,47 @@ def main():
     ap.add_argument("--flow", default="", help="直接点名流程（--flows 看全部）")
     ap.add_argument("--flows", action="store_true", help="列出固化的常用流程")
     ap.add_argument("--stats", action="store_true", help="看查询记录：最常问什么、哪些没命中、哪步慢")
+    ap.add_argument("--howto", default="", help="查操作指引：怎么在系统里做某件事（教育百问知识库）")
+    ap.add_argument("--howto-list", action="store_true", help="列出全部操作指引")
+    ap.add_argument("--howto-sync", action="store_true", help="重新同步操作指引（从系统「教育百问」抓）")
     ap.add_argument("--cache", type=int, default=0, metavar="秒",
                     help="这么多秒内取过就直接用上次结果，不再开浏览器（如 --cache 600）")
     a = ap.parse_args()
 
     if a.stats:
         print_stats()
+        return
+
+    if a.howto_sync:
+        import subprocess
+        sys.exit(subprocess.call([sys.executable, os.path.join(HERE, "howto_sync.py")]))
+
+    howto = load_howto()
+    if a.howto_list:
+        for i, e in enumerate(howto, 1):
+            print(f"{i}\t{e.get('typeName','')}\t{e.get('name','')}")
+        return
+
+    if a.howto:
+        hit = pick_howto(howto, a.howto)
+        if not hit and not a.no_llm and _llm:
+            nm = _llm.pick_howto(a.howto, howto, a.llm_model)
+            hit = next((e for e in howto if e.get("name") == nm), None)
+        if hit:
+            print_howto(hit)
+            LOG_CTX["ask"] = a.howto
+            LOG_CTX["flow"] = "操作指引"
+            LOG_CTX["route"] = "howto"
+            LOG_CTX["t0"] = _time.time()
+            return
+        print(f'!! 没找到对应的操作指引：「{a.howto}」。'
+              f'用 pageq --howto-list 看现成的，或 pageq --howto-sync 同步「教育百问」\n'
+              f'   通用操作路径：PC 端在顶栏搜应用名进入，手机端在「更多」里搜应用名进入；'
+              f'页面内的新增/设置一般在右上角。也可在系统「教育百问」里直接搜索。')
+        LOG_CTX["ask"] = a.howto
+        LOG_CTX["route"] = "howto-miss"
+        LOG_CTX["rc"] = 3
+        LOG_CTX["t0"] = _time.time()
         return
 
     flows = load_flows()
@@ -549,6 +651,23 @@ def main():
 
     if a.ask or a.flow:
         how_hit = "named"
+        # 操作类问法（怎么/如何/在哪…）先查操作指引，命中就直接给步骤，不去开页面
+        if a.ask and not a.flow and howto and looks_like_howto(a.ask):
+            h_e = pick_howto(howto, a.ask)
+            if not h_e and not a.no_llm and _llm:
+                nm = _llm.pick_howto(a.ask, howto, a.llm_model)
+                h_e = next((e for e in howto if e.get("name") == nm), None)
+            if h_e:
+                print_howto(h_e)
+                LOG_CTX["ask"] = a.ask
+                LOG_CTX["flow"] = "操作指引"
+                LOG_CTX["route"] = "howto"
+                LOG_CTX["t0"] = _time.time()
+                LOG_CTX["rc"] = 0
+                app_hint = h_e.get("typeName") or ""
+                if app_hint:
+                    print(f"   （涉及应用：{app_hint}；要看数据可 pageq --app {app_hint}）")
+                return
         if a.flow:
             name, flow = a.flow, flows.get(a.flow)
         else:
@@ -571,7 +690,7 @@ def main():
             LOG_CTX["rc"] = 3
             why = "关键词没命中，且没开本地模型兜底" if a.no_llm else "关键词和本地模型都没挑出来"
             print(f'!! 没命中任何流程：「{a.ask}」（{why}）。'
-                  f'可用流程见 pageq --flows，或在 flows.json 里给它加个关键词')
+                  f'可用流程见 pageq --flows；如果是问「怎么做」，用 pageq --howto "问题" 查操作指引')
             return
         if flow.get("cmd"):
             import subprocess

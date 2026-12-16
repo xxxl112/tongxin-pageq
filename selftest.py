@@ -66,6 +66,21 @@ CASES = [
 ]
 
 
+# 操作指引固定问法 → 期望命中的指引标题里包含的字样
+HOWTO_CASES = [
+    ("怎么查看班级考勤", "班级考勤"),
+    ("积分宝哪里点开", "积分宝"),
+    ("宿舍管理怎么操作", "宿舍"),
+    ("手机智能柜怎么用", "智能柜"),
+    ("学生奖章星星换太阳怎么弄", "奖章"),
+    ("老师怎么发布打卡活动", "打卡"),
+    ("家长怎么下单选餐", "餐"),
+    ("值周系统怎么用", "值周"),
+    # 不该硬答的负样本
+    ("不存在的操作xyz", ""),
+]
+
+
 def load_json(name, default):
     p = os.path.join(HERE, name)
     try:
@@ -116,6 +131,19 @@ def score_routing(flows, use_llm=True, model=""):
         rows.append({"q": q, "want": want, "got": name or "", "how": how if name else "none",
                      "ok": (name or "") == want})
     return rows
+
+
+def check_howto(model=""):
+    import pageq as Q
+    howto = Q.load_howto()
+    rows = []
+    for q, want in HOWTO_CASES:
+        e = Q.pick_howto(howto, q)
+        got = (e or {}).get("name", "")
+        ok = (want in got) if want else (not got)
+        rows.append({"q": q, "want": want, "got": got, "ok": ok})
+    return {"total": len(howto), "docs": sum(1 for e in howto if e.get("doc_text")),
+            "rows": rows}
 
 
 def check_log(limit=200):
@@ -231,6 +259,8 @@ def main():
     llm_hit = sum(1 for r in route_rows if r["ok"] and r["how"] == "llm")
     wrong = [r for r in route_rows if not r["ok"] and r["got"]]
     log = check_log()
+    howto = check_howto(model=a.model)
+    h_hit = sum(1 for r in howto["rows"] if r["ok"])
 
     full = None
     if a.full:
@@ -261,7 +291,8 @@ def main():
     snap = {"ts": now.strftime("%Y-%m-%d %H:%M:%S"), "version": ver,
             "mode": "full" if a.full else "quick",
             "route_acc": acc, "route_kw": kw_hit, "route_llm": llm_hit,
-            "cases": len(route_rows), "flow_bad": len(flow_bad)}
+            "cases": len(route_rows), "flow_bad": len(flow_bad),
+            "howto_n": howto["total"], "howto_acc": round(100.0 * h_hit / max(1, len(howto["rows"])), 1)}
     if full:
         snap.update({"pages": full["n"], "per_page": full["per_page"],
                      "page_secs": full["secs"], "status": full["status"],
@@ -274,10 +305,18 @@ def main():
         tips.append(f"修流程表：{flow_bad[0]}")
     for r in wrong:
         tips.append(f"问法「{r['q']}」被判成「{r['got']}」，期望「{r['want'] or '未命中'}」——补关键词或调提示词")
+    for r in howto["rows"]:
+        if not r["ok"]:
+            tips.append(f"操作指引问法「{r['q']}」命中「{r['got'] or '无'}」，期望「{r['want'] or '不该命中'}」——查 howto.json 关键词")
+    if not howto["total"]:
+        tips.append("howto.json 缺失：跑 pageq --howto-sync 从平台「教育百问」同步操作指引")
     import pageq as _Q
+    neg = {q for q, w in CASES if not w}
     for q, n in sorted(log.get("miss", {}).items(), key=lambda x: -x[1])[:3]:
         if _Q.pick_flow(flows, q)[0]:
             continue        # 当时没命中，但现在关键词已经补上了，别再报
+        if q in neg or _Q.looks_like_howto(q):
+            continue        # 负样本/操作类问法本来就不该进流程表
         tips.append(f"日志里「{q}」问了 {n} 次都没命中，值得加进 flows.json")
     if full:
         for s in full["slow"][:3]:
@@ -312,12 +351,17 @@ def main():
     for r in route_rows:
         flag = "" if r["ok"] else " ❌"
         lines.append(f"| {r['q']} | {r['want'] or '未命中'} | {r['got'] or '未命中'}{flag} | {r['how']} |")
-    lines += ["", "## 二、流程表体检", ""]
+    lines += ["", "## 二、操作指引", "",
+              f"指引 {howto['total']} 条（带正文 {howto['docs']} 条），固定问法命中 {h_hit}/{len(howto['rows'])}",
+              "", "| 问法 | 期望 | 命中 |", "|---|---|---|"]
+    for r in howto["rows"]:
+        lines.append(f"| {r['q']} | {r['want'] or '不该命中'} | {r['got'] or '未命中'}{'' if r['ok'] else ' ❌'} |")
+    lines += ["", "## 三、流程表体检", ""]
     lines.append(f"流程 {len([k for k in flows if not k.startswith('_')])} 条，问题 {len(flow_bad)} 个")
     for b in flow_bad:
         lines.append(f"- {b}")
     if full:
-        lines += ["", "## 三、取数回归", "",
+        lines += ["", "## 四、取数回归", "",
                   f"- 页面 {full['n']} 个，总耗时 {full['secs']}s，单页均值 {full['per_page']}s",
                   f"- 状态分布：{json.dumps(full['status'], ensure_ascii=False)}",
                   f"- 最慢：{'、'.join(f'{s['app']} {s['secs']}s' for s in full['slow'])}",
@@ -328,11 +372,11 @@ def main():
                          f"路由 {prev.get('route_acc')}% → {acc}%")
     if pruned:
         lines += ["", f"- 本次剔除失效路由 {len(pruned)} 条：{'、'.join(pruned)}"]
-    lines += ["", "## 四、日志体检", "",
+    lines += ["", "## 五、日志体检", "",
               f"最近 {log.get('total', 0)} 次查询，命中来源：{json.dumps(log.get('src', {}), ensure_ascii=False)}"]
     if log.get("miss"):
         lines.append(f"没命中的问法：{'、'.join(list(log['miss'])[:5])}")
-    lines += ["", "## 五、建议", ""]
+    lines += ["", "## 六、建议", ""]
     lines += [f"{i}. {t}" for i, t in enumerate(tips, 1)]
 
     md = "\n".join(lines) + "\n"
@@ -348,7 +392,7 @@ def main():
         return 1
     if full and full["status"].get("thin", 0) > full["n"] * 0.1:
         return 2
-    if acc < 85:
+    if acc < 85 or (howto["rows"] and 100.0 * h_hit / len(howto["rows"]) < 85):
         return 3
     return 0
 

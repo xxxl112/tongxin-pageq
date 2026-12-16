@@ -96,3 +96,26 @@ def answer(question, text, model="", limit=6000):
         return gen(prompt, model, num_predict=200, num_ctx=8192, timeout=180)
     except Exception:
         return ""
+
+def pick_howto(question, howto, model=""):
+    """从操作指引清单里挑一条最贴合的（返回 name，挑不出返回 ""）。"""
+    lines = []
+    for e in howto or []:
+        nm = e.get("name", "")
+        tp = e.get("typeName", "")
+        if nm:
+            lines.append(f"- {nm}（{tp}）")
+    if not lines or not question:
+        return ""
+    prompt = ("你是校园管理系统操作助手。根据用户的话，从下面的操作问答标题里选最贴合的一条。\n"
+              "只输出标题原文，不要解释；一条都不贴合就只输出 无。\n\n清单：\n"
+              + "\n".join(lines) + f"\n\n用户：{question}\n答案：")
+    try:
+        out = gen(prompt, model, num_predict=48, timeout=60)
+    except Exception:
+        return ""
+    out = (out.splitlines() or [""])[0].strip().strip("：:。.,，\"'“”")
+    for e in howto or []:
+        if out and (out == e.get("name") or out.startswith(e.get("name", "\0"))):
+            return e.get("name")
+    return ""
