@@ -15,6 +15,7 @@
 """
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -337,9 +338,19 @@ def login(page, acct, school):
         sys.exit("登录后没进到主界面（超时）")
 
 
-def session_path():
-    return os.environ.get("TXQ_SESSION") or os.path.expanduser(
-        "~/.local/share/tongxin-pageq/session.json")
+def session_path(school=""):
+    base = os.environ.get("TXQ_SESSION")
+    if base:
+        if not school:
+            return base
+        root, ext = os.path.splitext(base)
+        h = hashlib.sha1(school.encode("utf-8")).hexdigest()[:8]
+        return f"{root}-{h}{ext or '.json'}"
+    root = os.path.expanduser("~/.local/share/tongxin-pageq")
+    if not school:
+        return os.path.join(root, "session.json")
+    h = hashlib.sha1(school.encode("utf-8")).hexdigest()[:8]
+    return os.path.join(root, f"session-{h}.json")
 
 
 def try_reuse(page):
@@ -386,7 +397,14 @@ def school_of(lines):
     return ""
 
 
-def wait_settle(page, timeout_ms=9000, quiet=3, step=350, empty_ms=4500):
+WAIT_BUDGET = {   # 按应用收紧等待预算：(总超时 ms, 空壳收口 ms)
+    "武岭车闸": (5500, 2500),
+    "智慧校车": (5500, 2500),
+    "总务柜": (5500, 2500),
+}
+
+
+def wait_settle(page, timeout_ms=9000, quiet=3, step=350, empty_ms=3200):
     """等页面「不再变化」：连续几次采样文字长度一样就算稳定。
     比固定睡眠准：慢页面（表格/图表后到）能等到，快页面也不会白等。
 
@@ -442,7 +460,8 @@ def grab(page, url, name, out, shot_dir, keep_menu=False, fallback_school="", sc
         page.on("response", _on_resp)
     # wait_until=commit：HTML 一到就走，后面用「文字不再变」判内容，比等 domcontentloaded 快
     page.goto(BASE + "/front/pc/" + url, wait_until="commit")
-    wait_settle(page)
+    _wt, _we = WAIT_BUDGET.get(name, (9000, 3200))
+    wait_settle(page, timeout_ms=_wt, empty_ms=_we)
     # 懒加载：只有页面明显长于视口才滚，滚一次就够（原来固定滚 2 次睡 1.4 秒）
     try:
         need = page.evaluate("() => (document.scrollingElement?document.scrollingElement.scrollHeight:0) "
@@ -703,6 +722,8 @@ def main():
             LOG_CTX["secs"] = round(_t.time() - t0, 1)
             return
         a.app = [flow["app"]]
+        if a.cache == 0:                      # 常用流程默认缓存 5 分钟，可用 --cache 覆盖
+            a.cache = int(flow.get("cache", 300)) if flow.get("cache", 300) else 300
         LOG_CTX["app"] = flow["app"]
         print(f"== 流程「{name}」→ 应用「{flow['app']}」", file=sys.stderr)
 
@@ -743,6 +764,8 @@ def main():
 
     results = []
     order_names = [n for n, _ in todo]
+    sp = session_path(a.school)
+    cache_scope = os.path.basename(sp)
     cache_file = os.path.join(a.out, ".cache.json")
     cached = {}
     if a.cache > 0:
@@ -755,7 +778,7 @@ def main():
         now_ts = dt.datetime.now().timestamp()
         keep = []
         for name, url in todo:
-            c = prev.get(name)
+            c = prev.get(f"{cache_scope}|{name}")
             if c and now_ts - c.get("ts", 0) <= a.cache and os.path.exists(c.get("txt", "") or ""):
                 cached[name] = c
             else:
@@ -795,7 +818,7 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
 
-    sp = session_path()
+    sp = session_path(a.school)
     have_state = os.path.exists(sp) and not a.relogin
 
     with sync_playwright() as p:
@@ -907,7 +930,7 @@ def main():
             for r in results:
                 if r.get("cached"):
                     continue
-                prev[r["app"]] = {"ts": dt.datetime.now().timestamp(), "png": r["png"],
+                prev[f"{cache_scope}|{r['app']}"] = {"ts": dt.datetime.now().timestamp(), "png": r["png"],
                                   "txt": r["txt"], "chars": r["chars"], "lines": r["lines"],
                                   "status": r["status"], "school": r["school"],
                                   "flags": r["flags"], "secs": r["secs"], "_head": r["_head"]}

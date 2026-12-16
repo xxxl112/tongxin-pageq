@@ -52,6 +52,7 @@ pageq --app 值周管理 --json          # 机读结果：状态、行数、学�
 pageq --app 考勤 宿舍管理 值周管理      # 多个页面只登录一次，默认串行（稳）
 pageq --app 考勤 --no-shot            # 不要截图，只要文字：全页截图最费时，省掉约 15%
 pageq --app 考勤 --cache 600          # 10 分钟内取过的页面直接用上次结果，0.1 秒返回
+pageq --ask "今日值周数据"             # 常用流程默认缓存 300 秒，5 分钟内重复问直接复用
 pageq --app 考勤 --net                # 顺手把这页调用的接口 JSON 存成同名 .json，便于精确核对
 pageq --app 考勤 --jobs 3             # 并发（慎用：实测 3 路会有大量页面白屏，别拿它跑全量）
 ```
@@ -62,7 +63,7 @@ pageq --app 考勤 --jobs 3             # 并发（慎用：实测 3 路会有�
 - `应用名-时间.png` 全页截图（核对用）
 - `应用名-时间.txt` 页面正文（已去掉左侧菜单和顶栏噪声），开头四行固定写清：应用、学校、时间、地址
 
-**登录态会记住**：第一次登录成功后存到 `~/.local/share/tongxin-pageq/session.json`（仅本人可读），之后直接复用，不再每次输账号密码；会话过期或被踢会自动退回登录。
+**登录态会记住**：第一次登录成功后存到 `~/.local/share/tongxin-pageq/session.json`（带 `--school` 切机构时按机构单独保存 `session-<hash>.json`，再次切回直接复用）（仅本人可读），之后直接复用，不再每次输账号密码；会话过期或被踢会自动退回登录。
 
 想让手机扫码登录（不想在脚本里放密码）：
 
@@ -124,7 +125,7 @@ pageq --ask "..." --llm-model qwen3.8-27b-32k:latest   # 指定模型
 ```bash
 python3 selftest.py --quick          # 1 秒：流程表体检 + 18 条问法路由评分 + 日志体检
 python3 selftest.py --full           # 全量取数回归（约 3.5 分钟），出报告
-python3 selftest.py --full --prune    # 顺手把返回 404 的失效路由剔出 routes.json
+python3 selftest.py --full            # 全量回归，默认自动把返回 404 的失效路由剔出 routes.json
 ```
 
 报告落在 `reports/selftest-<时间>.md`，每次一行进 `reports/history.jsonl`。退出码 0 正常 / 1 有页面异常 / 2 正文过少超一成 / 3 路由准确率低于 85%，可直接挂定时任务。

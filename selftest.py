@@ -240,7 +240,9 @@ def main():
     ap.add_argument("--model", default="", help="路由评分用的本地模型")
     ap.add_argument("--no-llm", action="store_true", help="路由评分只测关键词")
     ap.add_argument("--prune", action="store_true",
-                    help="配合 --full：把返回 404 的路由剔出 routes.json（存到 routes_dead.json，可回退）")
+                    help="兼容旧参数：--full 现已默认自动剔除 404 路由（存到 routes_dead.json，可回退）")
+    ap.add_argument("--no-prune", action="store_true",
+                    help="配合 --full：本次不自动剔出 404 路由")
     a = ap.parse_args()
 
     os.makedirs(REPORTS, exist_ok=True)
@@ -269,7 +271,7 @@ def main():
         full = summarize_results(results)
 
     pruned = []
-    if a.prune and full and full.get("dead"):
+    if full and full.get("dead") and not a.no_prune:
         rp_path = os.path.join(HERE, "routes.json")
         dead_path = os.path.join(HERE, "routes_dead.json")
         raw = load_json("routes.json", {})
