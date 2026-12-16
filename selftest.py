@@ -101,10 +101,11 @@ def check_flows(flows, apps):
             if not v.get("keywords"):
                 bad.append(f"流程「{k}」没有关键词，关键词模式永远命不中")
         elif v.get("cmd"):
-            joined = " ".join(v["cmd"]).replace("{python}", sys.executable).replace("{here}", HERE)
-            scripts = [x for x in joined.split() if x.endswith(".py")]
+            parts = [x.replace("{python}", sys.executable).replace("{here}", HERE)
+                     for x in v["cmd"]]
+            scripts = [x for x in parts if x.endswith(".py")]
             if not scripts:
-                bad.append(f"流程「{k}」的 cmd 里没写脚本：{joined}")
+                bad.append(f"流程「{k}」的 cmd 里没写脚本：{' '.join(parts)}")
             for path in scripts:
                 if not os.path.exists(path):
                     bad.append(f"流程「{k}」的脚本不存在：{path}")
