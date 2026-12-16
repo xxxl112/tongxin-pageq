@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROUTE_FILE = os.path.join(HERE, "routes.json")
@@ -404,7 +405,7 @@ WAIT_BUDGET = {   # 按应用收紧等待预算：(总超时 ms, 空壳收口 ms
 }
 
 
-def wait_settle(page, timeout_ms=9000, quiet=3, step=350, empty_ms=3200):
+def wait_settle(page, timeout_ms=9000, quiet=3, step=350, empty_ms=3200, net_state=None):
     """等页面「不再变化」：连续几次采样文字长度一样就算稳定。
     比固定睡眠准：慢页面（表格/图表后到）能等到，快页面也不会白等。
 
@@ -437,6 +438,11 @@ def wait_settle(page, timeout_ms=9000, quiet=3, step=350, empty_ms=3200):
             return n
         if same >= quiet:
             return n
+        # 网络空闲 + 文字连续两次采样稳定：接口都已返回且页面不再变，提前收口
+        if net_state is not None and waited >= 2450 and n >= 20 and same >= 2:
+            inflight, last_net = net_state
+            if inflight[0] <= 0 and time.time() - last_net[0] >= 1.0:
+                return n
         page.wait_for_timeout(step)
         waited += step
     return n
@@ -458,10 +464,33 @@ def grab(page, url, name, out, shot_dir, keep_menu=False, fallback_school="", sc
             except Exception:
                 pass
         page.on("response", _on_resp)
+    inflight, last_net = [0], [time.time()]
+    def _net_req(r):
+        try:
+            if r.resource_type in ("xhr", "fetch"):
+                inflight[0] += 1
+                last_net[0] = time.time()
+        except Exception:
+            pass
+    def _net_done(r):
+        try:
+            if r.resource_type in ("xhr", "fetch"):
+                inflight[0] = max(0, inflight[0] - 1)
+                last_net[0] = time.time()
+        except Exception:
+            pass
+    page.on("request", _net_req)
+    page.on("requestfinished", _net_done)
+    page.on("requestfailed", _net_done)
     # wait_until=commit：HTML 一到就走，后面用「文字不再变」判内容，比等 domcontentloaded 快
     page.goto(BASE + "/front/pc/" + url, wait_until="commit")
     _wt, _we = WAIT_BUDGET.get(name, (9000, 3200))
-    wait_settle(page, timeout_ms=_wt, empty_ms=_we)
+    wait_settle(page, timeout_ms=_wt, empty_ms=_we, net_state=(inflight, last_net))
+    for _ev, _fn in (("request", _net_req), ("requestfinished", _net_done), ("requestfailed", _net_done)):
+        try:
+            page.remove_listener(_ev, _fn)
+        except Exception:
+            pass
     # 懒加载：只有页面明显长于视口才滚，滚一次就够（原来固定滚 2 次睡 1.4 秒）
     try:
         need = page.evaluate("() => (document.scrollingElement?document.scrollingElement.scrollHeight:0) "
