@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -97,7 +98,9 @@ def main():
         if not open_course(pg):
             sys.exit("课表页一直白屏（平台在限流），过一会儿再试")
         pg.evaluate(CLICK_JS, "老师课表")     # 触发页面自己发 teacherCourses 请求，借它的参数
-        pg.wait_for_timeout(6000)
+        _dl = time.time() + 8                  # 一收到请求就走，不再死等固定 6 秒
+        while not urls and time.time() < _dl:
+            pg.wait_for_timeout(200)
 
         if not urls:
             sys.exit("没等到课表接口请求，页面可能还没渲染好，重跑一次")
