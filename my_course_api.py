@@ -35,9 +35,10 @@ def open_course(pg, retries=5):
     for _ in range(retries):
         pg.goto(Q.BASE + "/front/pc/arrange.html#/app", wait_until="commit")
         Q.wait_settle(pg, timeout_ms=12000)
-        if len(pg.inner_text("body")) > 200:
-            return True
-        pg.wait_for_timeout(3000)
+        for _ in range(15):            # 有字就走，不再固定再睡 3 秒
+            if len(pg.inner_text("body")) > 200:
+                return True
+            pg.wait_for_timeout(200)
     return False
 
 

@@ -405,7 +405,7 @@ WAIT_BUDGET = {   # 按应用收紧等待预算：(总超时 ms, 空壳收口 ms
 }
 
 
-def wait_settle(page, timeout_ms=9000, quiet=3, step=350, empty_ms=3200, net_state=None):
+def wait_settle(page, timeout_ms=9000, quiet=3, step=250, empty_ms=2600, net_state=None):
     """等页面「不再变化」：连续几次采样文字长度一样就算稳定。
     比固定睡眠准：慢页面（表格/图表后到）能等到，快页面也不会白等。
 
@@ -439,7 +439,12 @@ def wait_settle(page, timeout_ms=9000, quiet=3, step=350, empty_ms=3200, net_sta
         if same >= quiet:
             return n
         # 网络空闲 + 文字连续两次采样稳定：接口都已返回且页面不再变，提前收口
-        if net_state is not None and waited >= 2450 and n >= 20 and same >= 2:
+        if net_state is not None and waited >= 1600 and n >= 20 and same >= 2:
+            inflight, last_net = net_state
+            if inflight[0] <= 0 and time.time() - last_net[0] >= 1.0:
+                return n
+        # 空壳且网络已静：不会再有数据进来，早点收，别耗满 empty_ms
+        if net_state is not None and waited >= 1800 and n < 20:
             inflight, last_net = net_state
             if inflight[0] <= 0 and time.time() - last_net[0] >= 1.0:
                 return n
