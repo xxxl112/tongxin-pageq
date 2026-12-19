@@ -29,9 +29,9 @@ if [ -z "$PY" ]; then
   PY="$(command -v python3 2>/dev/null || true)"
 fi
 [ -n "$PY" ] || { echo "!! 找不到 python3，请先装 Python 3.9+"; exit 1; }
-echo "== 解释器 $($PY -V 2>&1)  ($PY)"
+echo "== 解释器 $("$PY" -V 2>&1)  ($PY)"
 
-if ! $PY -c "import playwright" >/dev/null 2>&1; then
+if ! "$PY" -c "import playwright" >/dev/null 2>&1; then
   # 先试本机已有的装了 playwright 的 python，再试 venv，最后才动系统 pip
   for cand in "$HOME/Doubao/chats/2026-10-27/new-chat/browser-agent/venv/bin/python" \
               "$HOME/Doubao/chats/2026-11-26/new-chat-1/browser-agent/.venv/bin/python" \
@@ -42,8 +42,9 @@ if ! $PY -c "import playwright" >/dev/null 2>&1; then
   done
 fi
 
-if ! $PY -c "import playwright" >/dev/null 2>&1; then
+if ! "$PY" -c "import playwright" >/dev/null 2>&1; then
   echo "== 建独立 venv（不改系统 python）"
+  [ -e "$DEST/.venv" ] && rm -rf "$DEST/.venv"   # 旧的坏了就重建
   "$PY" -m venv "$DEST/.venv"
   PY="$DEST/.venv/bin/python"
   "$PY" -m pip install --quiet --upgrade pip
@@ -51,7 +52,7 @@ if ! $PY -c "import playwright" >/dev/null 2>&1; then
   "$PY" -m playwright install chromium
 fi
 
-if ! $PY -c "import playwright" >/dev/null 2>&1; then
+if ! "$PY" -c "import playwright" >/dev/null 2>&1; then
   echo "!! playwright 装不上，请手动执行：$PY -m pip install playwright && $PY -m playwright install chromium"
   exit 1
 fi

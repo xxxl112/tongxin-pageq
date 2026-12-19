@@ -13,14 +13,19 @@
 账号：默认找 ~/txgy/chats/2026-11-26/new-chat-1/tongxin/config/account.json（含 site/user/password），
       换位置用 --acct 指过去，或设环境变量 TXQ_ACCT。
 """
+
+
 import argparse
 import datetime as dt
 import hashlib
 import json
 import os
 import re
+import ssl
 import sys
 import time
+import urllib.error
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROUTE_FILE = os.path.join(HERE, "routes.json")
@@ -354,20 +359,74 @@ def session_path(school=""):
     return os.path.join(root, f"session-{h}.json")
 
 
-def try_reuse(page):
-    """用存下的登录态试进首页：没被弹回登录页就算还有效。"""
-    for i in range(2):
+def _state_creds(storage_path):
+    """从 storage_state 文件里取 token / orgId / campusId（平台登录态存在 localStorage，不在 cookie）。"""
+    try:
+        d = json.load(open(storage_path))
+        kv = {x.get("name"): x.get("value") for x in (d.get("origins") or [{}])[0].get("localStorage", [])}
+        return {"token": kv.get("token") or "", "org_id": kv.get("orgId") or "",
+                "campus_id": kv.get("campusId") or ""}
+    except Exception:
+        return {}
+
+
+def _probe_token(creds, timeout=3):
+    """不启浏览器直接问接口：True=有效 / False=明确失效 / None=说不准（网络等原因）。
+
+    平台 token 约 1 小时过期，过期后页面会弹回登录页。先用一次 0.04~0.3 秒的接口探测
+    判掉必然失败的复用，省下一次「打开首页→被踢回登录→再登录」的 1.6 秒空跑。
+    """
+    token = (creds or {}).get("token") or ""
+    if not token:
+        return None
+    token = token if token.lower().startswith("bearer ") else "bearer " + token
+    url = BASE + "/api/system/class/tree"
+    req = urllib.request.Request(url, headers={
+        "token": token, "orgid": str(creds.get("org_id") or ""),
+        "campusid": str(creds.get("campus_id") or ""),
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "tongxin-assistant/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as r:
+            raw = json.loads(r.read().decode("utf-8", "ignore"))
+        code = raw.get("code") if isinstance(raw, dict) else None
+        if code in (0, "0", None):
+            return True
+        msg = str((raw or {}).get("message") or (raw or {}).get("msg") or "")
+        if code in (401, 1001, 4010) or "登录" in msg or "token" in msg.lower():
+            return False
+        return None
+    except urllib.error.HTTPError as e:
+        return False if e.code in (401, 403) else None
+    except Exception:
+        return None
+
+
+def try_reuse(page, storage_path=None):
+    """用存下的登录态试进首页：没有被弹回登录页就算还有效。
+
+    判定顺序（原来的「正文 3 秒内不够 200 字就判失效」会误杀慢首页，导致白登一次）：
+      1. 先花 0.09 秒探一次接口：明确 401 → 直接判失效，不开页面空跑；
+      2. 打开首页：只要被踢回 sign-in 就是失效（这是唯一确定的失败信号）；
+      3. 正文够 200 字就是成功；正文还没出来时，接口说 token 有效就认（页面可能只是个壳）。
+    """
+    verdict = _probe_token(_state_creds(storage_path)) if storage_path else None
+    if verdict is False:
+        return False
+    try:
+        page.goto(BASE + "/front/pc/home", wait_until="domcontentloaded", timeout=20000)
+    except Exception:
+        return False
+    for _ in range(5):                       # 最多再等 2 秒等首屏
+        page.wait_for_timeout(400)
         try:
-            page.goto(BASE + "/front/pc/home", wait_until="domcontentloaded", timeout=25000)
-            for _ in range(6):                       # 最多再等 3 秒，别因为首屏慢就判失效
-                page.wait_for_timeout(500)
-                if "sign-in" in page.url:
-                    break
-                if len(page.inner_text("body")) > 200:
-                    return True
+            if "sign-in" in page.url:
+                return False
+            if len(page.inner_text("body")) > 200:
+                return True
         except Exception:
             pass
-    return False
+    return bool(verdict)
 
 
 def manual_login(page):
@@ -866,9 +925,14 @@ def main():
         pg = ctx.new_page()
         pg.on("dialog", lambda d: d.dismiss())
         t0 = dt.datetime.now()
-        reused = bool(have_state) and (not a.manual) and try_reuse(pg)
+        reused = bool(have_state) and (not a.manual) and try_reuse(pg, sp)
         if reused:
             how = "复用已存的登录态"
+            # 复用后页面可能已把 token 轮换掉，回存一次，避免下一轮拿着旧 token 判失效
+            try:
+                ctx.storage_state(path=sp)
+            except Exception:
+                pass
         else:
             if a.manual:
                 manual_login(pg)

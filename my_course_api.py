@@ -12,6 +12,8 @@
   python3 my_course.py --teacher 贾骏超   # 看别人
   python3 my_course.py --week           # 看整周
 """
+
+
 import argparse
 import datetime as dt
 import json
@@ -76,7 +78,7 @@ def main():
                 os.chmod(sp, 0o600)
             except Exception:
                 pass
-        elif not Q.try_reuse(pg):
+        elif not Q.try_reuse(pg, sp):
             if not acct:
                 sys.exit("登录态失效且没有账号文件，先跑 pageq --manual 登录一次")
             Q.login(pg, acct, "")

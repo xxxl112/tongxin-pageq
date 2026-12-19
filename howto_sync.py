@@ -30,7 +30,7 @@ def main():
         ctx = b.new_context(viewport={"width": 1400, "height": 900},
                             storage_state=sp if os.path.exists(sp) else None)
         pg = ctx.new_page()
-        if not Q.try_reuse(pg):
+        if not Q.try_reuse(pg, sp):
             if not acct:
                 sys.exit("登录态失效且没有账号文件")
             Q.login(pg, acct, "")

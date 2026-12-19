@@ -12,6 +12,8 @@
 退出码：0 一切正常；1 有页面异常（error/bad/redirect）；2 有正文过少（thin）；3 路由准确率低于 85%。
 """
 
+
+
 import argparse
 import datetime as dt
 import json
@@ -367,7 +369,7 @@ def main():
         lines += ["", "## 四、取数回归", "",
                   f"- 页面 {full['n']} 个，总耗时 {full['secs']}s，单页均值 {full['per_page']}s",
                   f"- 状态分布：{json.dumps(full['status'], ensure_ascii=False)}",
-                  f"- 最慢：{'、'.join(f'{s['app']} {s['secs']}s' for s in full['slow'])}",
+                  f"- 最慢：{'、'.join('{} {}s'.format(s['app'], s['secs']) for s in full['slow'])}",
                   f"- 正文过少：{'、'.join(full['thin']) or '无'}",
                   f"- 失败：{'、'.join(b['app'] + '(' + b['status'] + ')' for b in full['bad']) or '无'}"]
         if prev and prev.get("per_page") and prev.get("scope") == snap.get("scope"):
