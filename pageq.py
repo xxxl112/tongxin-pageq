@@ -344,6 +344,18 @@ def login(page, acct, school):
         sys.exit("登录后没进到主界面（超时）")
 
 
+def _file_sha1(path):
+    """算文件内容 sha1；取不到就返回空串（调用方按“无指纹”放开）。"""
+    try:
+        h = hashlib.sha1()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except Exception:
+        return ""
+
+
 def session_path(school=""):
     base = os.environ.get("TXQ_SESSION")
     if base:
@@ -872,7 +884,13 @@ def main():
         keep = []
         for name, url in todo:
             c = prev.get(f"{cache_scope}|{name}")
-            if c and now_ts - c.get("ts", 0) <= a.cache and os.path.exists(c.get("txt", "") or ""):
+            # 缓存命中的 txt 落在 shots/ 里（不参与包完整性校验），所以命中时按
+            # 写入时记的 sha1 复核一遍内容：对不上就当没缓存，重新开页面取，
+            # 避免本地文件被改后把旧/假数据当成实时结果返回。
+            fresh = (c and now_ts - c.get("ts", 0) <= a.cache
+                     and os.path.exists(c.get("txt", "") or "")
+                     and (not c.get("sha1") or c["sha1"] == _file_sha1(c["txt"])))
+            if fresh:
                 cached[name] = c
             else:
                 keep.append((name, url))
@@ -1031,7 +1049,8 @@ def main():
                 prev[f"{cache_scope}|{r['app']}"] = {"ts": dt.datetime.now().timestamp(), "png": r["png"],
                                   "txt": r["txt"], "chars": r["chars"], "lines": r["lines"],
                                   "status": r["status"], "school": r["school"],
-                                  "flags": r["flags"], "secs": r["secs"], "_head": r["_head"]}
+                                  "flags": r["flags"], "secs": r["secs"], "_head": r["_head"],
+                                  "sha1": _file_sha1(r.get("txt"))}
             try:
                 open(cache_file, "w", encoding="utf-8").write(json.dumps(prev, ensure_ascii=False))
             except Exception:
