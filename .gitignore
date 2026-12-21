@@ -1,2 +1,6 @@
 shots/
+__pycache__/
+*.pyc
+queries.jsonl
+reports/
 .DS_Store
