@@ -1008,6 +1008,9 @@ UPDATE_SOURCES = (
     "https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main/VERSION",
     "https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main/VERSION",
 )
+# 两个 CDN 都会缓存（raw 几分钟、jsDelivr 可能几小时），刚发版时它们都会报旧版本。
+# 仓库 API 不缓存，用来纠正：只有前两个源拿到的版本都不比本机新时，才多问它一次。
+UPDATE_API = "https://api.github.com/repos/xxxl112/tongxin-pageq/contents/VERSION"
 UPDATE_CACHE = os.path.join(HERE, ".update-check.json")
 
 
@@ -1053,17 +1056,33 @@ def _write_update_cache(d):
 
 
 def fetch_remote_version(timeout=2.0):
+    """两个源都问一遍，取较大的那个。
+    原因：镜像/CDN 有缓存（raw 几分钟、jsDelivr 可能几小时），只信一个源会把「刚发的新版」看成旧版，
+    出现「本机比远端新」的假结论。两个源上限各 2 秒，失败各自跳过。"""
+    best = ""
     for u in UPDATE_SOURCES:
         try:
             req = urllib.request.Request(u, headers={"User-Agent": "pageq-update-check"})
             with urllib.request.urlopen(req, timeout=timeout,
                                         context=ssl.create_default_context()) as r:
                 v = r.read(64).decode("utf-8", "replace").strip().splitlines()[0].strip()
-            if re.fullmatch(r"\d+(\.\d+)*", v):
-                return v
+            if re.fullmatch(r"\d+(\.\d+)*", v) and _ver_key(v) > _ver_key(best):
+                best = v
         except Exception:
             continue
-    return ""
+    try:
+        req = urllib.request.Request(UPDATE_API, headers={
+            "User-Agent": "pageq-update-check", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=timeout,
+                                    context=ssl.create_default_context()) as r:
+            js = json.loads(r.read().decode("utf-8", "replace"))
+        import base64 as _b64
+        v = _b64.b64decode(js.get("content") or "").decode("utf-8", "replace").strip()
+        if re.fullmatch(r"\d+(\.\d+)*", v) and _ver_key(v) > _ver_key(best):
+            best = v
+    except Exception:
+        pass
+    return best
 
 
 def check_update(force=False, quiet=False, ttl=UPDATE_CHECK_TTL):
