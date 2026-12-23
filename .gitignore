@@ -4,3 +4,4 @@ __pycache__/
 queries.jsonl
 reports/
 .DS_Store
+.update-check.json

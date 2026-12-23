@@ -10,6 +10,7 @@ pageq --howto / --ask 里的“操作指引”分支读的就是这份本地快�
 """
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,6 +18,19 @@ sys.path.insert(0, HERE)
 import pageq as Q  # noqa: E402
 
 from playwright.sync_api import sync_playwright  # noqa: E402
+
+# 指引正文是从平台截图 OCR 出来的，会把界面上的身份证号、手机号一起带下来。
+# 这份快照会随工具发给别人用，落盘前先打码（保留位数，看得出是什么字段，但拿不到真实号码）。
+_PII_ID = re.compile(r"(?<!\d)(\d{6})\d{8}(\d{3}[\dXx])(?!\d)")
+_PII_PHONE = re.compile(r"(?<!\d)(1[3-9])\d{8}(\d)(?!\d)")
+
+
+def mask_pii(text):
+    if not text:
+        return text
+    text = _PII_ID.sub(lambda m: f"{m.group(1)}********{m.group(2)}", text)
+    text = _PII_PHONE.sub(lambda m: f"{m.group(1)}********{m.group(2)}", text)
+    return text
 
 
 def main():
@@ -88,7 +102,7 @@ def main():
             "replyTypesName": r.get("replyTypesName") or "",
         }
         if r.get("doc_text"):
-            e["doc_text"] = r["doc_text"]
+            e["doc_text"] = mask_pii(r["doc_text"])
         out.append(e)
     path = os.path.join(HERE, "howto.json")
     json.dump(out, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)

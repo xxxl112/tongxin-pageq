@@ -35,6 +35,8 @@ bash install-autoupdate.sh
 
 更新只覆盖程序文件，**不动登录态和已取的截图**。日志：`~/.local/share/tongxin-pageq/update.log`。手动更新：Windows 跑 `update-windows.ps1`，macOS 跑 `bash update.sh`。看本机版本：`pageq --version`。
 
+不想等定时任务也行：**平时用的时候就会顺手查**——每次正常跑完自动对一次远端版本（结果缓存 6 小时、查不到缓存 1 小时），有新版本在最后打一行提示 + 更新命令；`--json` 机读模式不提示。想立刻查：`pageq --check-update`（退出码 0 已最新 / 3 有新版本 / 1 网络查不到）。不想被提示：`export PAGEQ_CHECK=0`。
+
 ## 用
 
 ```bash
@@ -68,7 +70,7 @@ pageq --app 考勤 --jobs 3             # 并发（慎用：实测 3 路会有�
 想让手机扫码登录（不想在脚本里放密码）：
 
 ```bash
-pageq --manual --app 值周管理   # 弹出浏览器，扫码/输密码登录，选好学校后自动继续并记住
+pageq --manual --app 值周管理   # 弹出浏览器，扫码/输密码登录，选好学校后自动继续并记住（窗口里二维码看不清就扫 ~/pageq-login-qr.png；缓存登录态还有效时不弹窗、不用重扫，强制重登加 --relogin；token 过期会用续期令牌自动换新，扫一次可长期不扫，定时保活跑 pageq --keepalive）
 pageq --relogin --app 值周管理  # 强制重登一次（换账号、换学校时用）
 ```
 

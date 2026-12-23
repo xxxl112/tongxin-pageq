@@ -17,6 +17,7 @@
 
 import argparse
 import datetime as dt
+import contextlib
 import hashlib
 import json
 import os
@@ -25,6 +26,7 @@ import ssl
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -441,11 +443,314 @@ def try_reuse(page, storage_path=None):
     return bool(verdict)
 
 
+@contextlib.contextmanager
+def _state_lock(storage_path, timeout=15):
+    """同一份登录态同一时间只让一个进程续期，避免并发把轮换后的令牌冲掉。"""
+    lock = storage_path + ".lock"
+    fp = None
+    try:
+        fp = open(lock, "a+")
+        got = False
+        if os.name == "nt":
+            try:
+                import msvcrt
+                t0 = time.time()
+                while time.time() - t0 < timeout:
+                    try:
+                        msvcrt.locking(fp.fileno(), msvcrt.LK_LOCK, 1)
+                        got = True
+                        break
+                    except Exception:
+                        time.sleep(0.2)
+            except Exception:
+                pass
+        else:
+            try:
+                import fcntl
+                t0 = time.time()
+                while time.time() - t0 < timeout:
+                    try:
+                        fcntl.flock(fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        got = True
+                        break
+                    except OSError:
+                        time.sleep(0.2)
+            except Exception:
+                pass
+        yield got
+    finally:
+        try:
+            if fp:
+                fp.close()
+        except Exception:
+            pass
+
+
+def _write_state_secure(storage_path, data):
+    """原子写登录态，落盘即 600，避免「先 644 再 chmod」的裸奔窗口。"""
+    tmp = storage_path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, storage_path)
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+
+
+def refresh_login_state(storage_path):
+    """用 refreshToken 换一对新 token 写回登录态，续上就不用重新扫码。
+
+    平台前端自己的续期做法：POST /auth/oauth/refresh（表单 refresh_token、头 noToken）。
+    返回新 access_token + 新的 refresh_token（会轮换，必须一起存回，否则链断）。
+
+    并发：整个「读 → 探 → 换 → 写」都在文件锁里做。两个进程同时续期时，后进的那个
+    锁内复检会发现 token 已经能用，直接复用，不会拿已作废的旧 refreshToken 再换一次。
+    可回退：覆盖前留 .bak（600）；令牌落盘即 600，没有「先 644 再 chmod」的窗口。
+    """
+    try:
+        with _state_lock(storage_path) as locked:
+            if locked:
+                # 锁内复检：别人可能刚续过
+                try:
+                    if _probe_token(_state_creds(storage_path)) is True:
+                        return True
+                except Exception:
+                    pass
+            d = json.load(open(storage_path))
+            origins = d.get("origins") or []
+            idx = next((i for i, o in enumerate(origins) if "secp" in (o.get("origin") or "")), None)
+            if idx is None:
+                return False
+            kv = {x.get("name"): x.get("value") for x in origins[idx].get("localStorage", [])}
+            rt = kv.get("refreshToken") or ""
+            if not rt:
+                return False
+            body = urllib.parse.urlencode({"refresh_token": rt}).encode()
+            req = urllib.request.Request(BASE + "/auth/oauth/refresh", data=body, headers={
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "noToken": "true", "Accept": "application/json, text/plain, */*",
+                "User-Agent": "tongxin-assistant/1.0"})
+            with urllib.request.urlopen(req, timeout=15,
+                                        context=ssl.create_default_context()) as r:
+                raw = json.loads(r.read().decode("utf-8", "ignore"))
+            if str(raw.get("code")) not in ("0", "None"):
+                return False
+            data = raw.get("data") or {}
+            at, rt2 = data.get("access_token") or "", data.get("refresh_token") or ""
+            if not at:
+                return False
+            tok = "%s %s" % (data.get("token_type") or "bearer", at)
+            items = origins[idx]["localStorage"]
+            have = {x.get("name") for x in items}
+            for k, v in (("token", tok), ("refreshToken", rt2)):
+                if not v:
+                    continue
+                if k in have:
+                    for x in items:
+                        if x.get("name") == k:
+                            x["value"] = v
+                else:
+                    items.append({"name": k, "value": v})
+            try:                        # 覆盖前留一份可回退
+                bak = storage_path + ".bak"
+                fd = os.open(bak, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(open(storage_path, encoding="utf-8").read())
+            except Exception:
+                pass
+            _write_state_secure(storage_path, d)
+            return True
+    except Exception:
+        return False
+
+
+def keepalive():
+    """定时任务用：把本机所有已存的登录态续一遍，扫一次码之后就不用反复扫。
+
+    只换 token，不打开浏览器、不取数；返回码 0 表示「都还能续」或「没有登录态」，
+    1 表示有登录态连续期令牌也失效了（需要人工重扫一次）。
+    """
+    import glob
+    env = os.environ.get("TXQ_SESSION")
+    if env:                      # 指定了登录态文件就只续它
+        files = [env] if os.path.exists(env) else []
+    else:
+        root = os.path.dirname(session_path(""))
+        files = sorted(glob.glob(os.path.join(root, "session*.json")))
+    if not files:
+        print("没有已存的登录态，跳过")
+        return
+    bad, ok, renewed = [], 0, 0
+    for f in files:
+        creds = _state_creds(f)
+        if not creds.get("token"):
+            continue
+        if _probe_token(creds) is not False:
+            ok += 1
+            continue
+        if refresh_login_state(f):
+            renewed += 1
+        else:
+            bad.append(os.path.basename(f))
+    print(f"登录态保活：有效 {ok} 个、续期成功 {renewed} 个、需重扫 {len(bad)} 个"
+          + (f"（{', '.join(bad)}）" if bad else ""))
+    if bad and (ok + renewed) == 0:      # 全挂了才算失败，单个机构失效只提示
+        sys.exit(1)
+
+
+def precheck_reuse(storage_path):
+    """人工登录模式下先无头验一次存的登录态：还能用就不弹窗、不用重新扫码。
+
+    单独开一个无头浏览器验完即关，避免「每次 --manual 都得扫一遍」。
+    """
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            b = p.chromium.launch(headless=True)
+            ctx = b.new_context(viewport={"width": 1600, "height": 1000},
+                                device_scale_factor=1, storage_state=storage_path)
+            pg = ctx.new_page()
+            pg.on("dialog", lambda d: d.dismiss())
+            ok = try_reuse(pg, storage_path)
+            if ok:
+                try:                      # 顺手回存，token 可能在访问时被轮换
+                    ctx.storage_state(path=storage_path)
+                    try:
+                        os.chmod(storage_path, 0o600)
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+            b.close()
+            return bool(ok)
+    except Exception:
+        return False
+
+
+def _pad_png(path, pad=40):
+    """给二维码补白边（静区）。缺图像库就跳过，不影响主流程。"""
+    try:
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+        w, h = im.size
+        out = Image.new("RGB", (w + 2 * pad, h + 2 * pad), "white")
+        out.paste(im, (pad, pad))
+        out.save(path)
+        return True
+    except Exception:
+        pass
+    # 跑在精简 venv 里可能没有 PIL：借系统解释器补边（有就做，没有就算了）
+    try:
+        import shutil
+        import subprocess
+        code = (
+            "import sys\n"
+            "from PIL import Image\n"
+            "p=sys.argv[1]\n"
+            "im=Image.open(p).convert('RGB')\n"
+            "w,h=im.size\n"
+            "o=Image.new('RGB',(w+2*%d,h+2*%d),'white')\n"
+            "o.paste(im,(%d,%d))\n"
+            "o.save(p)\n" % (pad, pad, pad, pad)
+        )
+        for exe in ("python3", "python"):
+            p3 = shutil.which(exe)
+            if not p3:
+                continue
+            if subprocess.run([p3, "-c", code, path], capture_output=True,
+                              timeout=20).returncode == 0:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def save_login_qr(page, out=None):
+    """等钉钉扫码 iframe 里的二维码排好，单独存一张图，窗口看不清时可扫这张。
+
+    平台把扫码页套在小 iframe 里，白框先出现、二维码后落位；
+    窗口尺寸或系统缩放一变就容易只露一角。等尺寸稳定后做元素级截图最稳。
+    """
+    out = out or os.path.join(os.path.expanduser("~"), "pageq-login-qr.png")
+    frame, last, stable = None, None, 0
+    for _ in range(40):          # 最多等 16 秒
+        frame = None
+        for f in page.frames:
+            u = (f.url or "").lower()
+            if "dtscan" in u or "login.dingtalk" in u:
+                frame = f
+                break
+        if frame is None:
+            page.wait_for_timeout(400)
+            continue
+        info = None
+        try:
+            info = frame.evaluate(
+                "()=>{const d=document.querySelector('#dt-qrcode')||document.querySelector('iframe');"
+                "if(!d)return null;const r=d.getBoundingClientRect();"
+                "return {w:Math.round(r.width),h:Math.round(r.height)}}")
+        except Exception:
+            info = None
+        if info and info == last:
+            stable += 1
+            if stable >= 2:      # 连续两次尺寸不变，认为排好了
+                break
+        else:
+            stable = 0
+        last = info
+        page.wait_for_timeout(400)
+    if frame is None:
+        return ""
+    for sel in ("#dt-qrcode", "iframe[src*='qrcode']", "img[src*='qrcode']"):
+        try:
+            el = frame.locator(sel).first
+            if el.count() == 0:
+                continue
+            el.screenshot(path=out, timeout=8000)
+            _pad_png(out)
+            try:
+                os.chmod(out, 0o600)     # 登录二维码等同于临时凭据，别让同机其他用户读到
+            except Exception:
+                pass
+            return out
+        except Exception:
+            continue
+    try:
+        page.screenshot(path=out)
+        _pad_png(out)
+        try:
+            os.chmod(out, 0o600)
+        except Exception:
+            pass
+        return out
+    except Exception:
+        return ""
+
+
 def manual_login(page):
     """有头浏览器里人工登录（扫码/输密码都行），登录进去后自动继续。"""
     page.goto(BASE + "/front/pc/sign-in", wait_until="domcontentloaded")
+    # 窗口已按真实尺寸打开（不写死视口）。顺手点出钉钉码并单独存一张图，
+    # 窗口里显示不全时用户直接扫这张，避免「只能看到码的一角」。
+    qr_png = ""
+    try:
+        btn = page.query_selector("img[src*='dingtalk']")
+        if btn:
+            btn.click()
+            qr_png = save_login_qr(page)
+    except Exception:
+        qr_png = ""
     print("== 浏览器已打开：请扫码或输密码登录，并选好学校；进到主界面后脚本自动继续（最多等 5 分钟）",
           file=sys.stderr)
+    if qr_png:
+        print(f"== 窗口里二维码显示不全，就扫这张图：{qr_png}", file=sys.stderr)
     for _ in range(300):
         page.wait_for_timeout(1000)
         try:
@@ -694,6 +999,110 @@ def run_worker(idxs, todo, sp, out_dir, keep_menu, scroll, out_tag, fallback_sch
     return got
 
 
+# ---------- 版本自检：用户每次使用时顺手看有没有新版 ----------
+# 口径：默认开着；同一次结果缓存 6 小时（失败缓存 1 小时），所以正常使用基本不联网、不加时间。
+# 关掉：export PAGEQ_CHECK=0；想立刻查一次：pageq --check-update
+UPDATE_CHECK_TTL = 6 * 3600
+UPDATE_FAIL_TTL = 3600
+UPDATE_SOURCES = (
+    "https://cdn.jsdelivr.net/gh/xxxl112/tongxin-pageq@main/VERSION",
+    "https://raw.githubusercontent.com/xxxl112/tongxin-pageq/main/VERSION",
+)
+UPDATE_CACHE = os.path.join(HERE, ".update-check.json")
+
+
+def _ver_key(v):
+    out = []
+    for part in str(v or "").strip().split("."):
+        num = ""
+        for ch in part:
+            if ch.isdigit():
+                num += ch
+            else:
+                break
+        out.append(int(num) if num else 0)
+    while out and out[-1] == 0:
+        out.pop()
+    return out
+
+
+def local_version():
+    try:
+        return open(os.path.join(HERE, "VERSION"), encoding="utf-8").read().strip()
+    except OSError:
+        return ""
+
+
+def _read_update_cache():
+    try:
+        with open(UPDATE_CACHE, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_update_cache(d):
+    try:
+        tmp = UPDATE_CACHE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, UPDATE_CACHE)
+    except Exception:
+        pass
+
+
+def fetch_remote_version(timeout=2.0):
+    for u in UPDATE_SOURCES:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": "pageq-update-check"})
+            with urllib.request.urlopen(req, timeout=timeout,
+                                        context=ssl.create_default_context()) as r:
+                v = r.read(64).decode("utf-8", "replace").strip().splitlines()[0].strip()
+            if re.fullmatch(r"\d+(\.\d+)*", v):
+                return v
+        except Exception:
+            continue
+    return ""
+
+
+def check_update(force=False, quiet=False, ttl=UPDATE_CHECK_TTL):
+    """查有没有新版：返回 (本机版本, 远端版本, 是否更新)。网络失败不外抛。"""
+    local = local_version()
+    cache = _read_update_cache()
+    now = time.time()
+    remote = str(cache.get("remote") or "")
+    ttl_use = int(cache.get("ttl") or ttl)
+    fresh = (now - float(cache.get("ts") or 0)) < ttl_use
+    if force or not fresh:
+        remote2 = fetch_remote_version()
+        if remote2:
+            remote = remote2
+            _write_update_cache({"ts": now, "remote": remote, "local": local, "ttl": ttl})
+        else:
+            _write_update_cache({"ts": now, "remote": "", "local": local, "ttl": UPDATE_FAIL_TTL})
+    newer = bool(remote) and _ver_key(remote) > _ver_key(local)
+    if newer and not quiet:
+        print(f"！pageq 有新版本 {remote}（本机 {local or '未知'}）："
+              f"bash {os.path.join(HERE, 'update.sh')} 更新；不想看这行提示就 export PAGEQ_CHECK=0",
+              file=sys.stderr)
+    return local, remote, newer
+
+
+def _schedule_update_notice():
+    """正常取数时把自检挂到退出时跑，不占用户等待时间。"""
+    if os.environ.get("PAGEQ_CHECK", "1") == "0":
+        return
+
+    def _run():
+        try:
+            check_update()
+        except Exception:
+            pass
+
+    atexit.register(_run)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--app", nargs="*", default=[], help="应用名，可给多个：只登录一次")
@@ -708,6 +1117,8 @@ def main():
     ap.add_argument("--keep-menu", action="store_true", help="保留左侧菜单/顶栏文字")
     ap.add_argument("--relogin", action="store_true", help="忽略已存的登录态，重新登录一次")
     ap.add_argument("--manual", action="store_true", help="开可见浏览器人工登录（扫码也行），成功后记住登录态")
+    ap.add_argument("--keepalive", action="store_true",
+                    help="只给已存的登录态续期（用续期令牌换新 token），供定时任务保活，不取数")
     ap.add_argument("--jobs", type=int, default=0,
                     help="并发页数，默认 1（串行）。调大要谨慎：实测 3 路会让大量页面白屏")
     ap.add_argument("--no-scroll", action="store_true", help="不滚页面（知道没懒加载时更快）")
@@ -723,9 +1134,33 @@ def main():
     ap.add_argument("--howto", default="", help="查操作指引：怎么在系统里做某件事（教育百问知识库）")
     ap.add_argument("--howto-list", action="store_true", help="列出全部操作指引")
     ap.add_argument("--howto-sync", action="store_true", help="重新同步操作指引（从系统「教育百问」抓）")
+    ap.add_argument("--check-update", action="store_true",
+                    help="现在就查有没有新版（平时每次用完会自动顺手查一次，6 小时内不重复联网）")
     ap.add_argument("--cache", type=int, default=0, metavar="秒",
                     help="这么多秒内取过就直接用上次结果，不再开浏览器（如 --cache 600）")
     a = ap.parse_args()
+
+    if a.check_update:       # 手动查一次，结果直接说清楚
+        local, remote, newer = check_update(force=True, quiet=True)
+        if not remote:
+            print(f"查不到远端版本（本机 {local or '未知'}）：网络不通或站点取不到，稍后再试；不影响取数",
+                  file=sys.stderr)
+            sys.exit(1)
+        if newer:
+            print(f"有新版本 {remote}（本机 {local}）：bash {os.path.join(HERE, 'update.sh')} 更新")
+            sys.exit(3)
+        if _ver_key(local) > _ver_key(remote):
+            print(f"本机 {local} 比远端 {remote} 新（本地改动还没发布），无需更新")
+        else:
+            print(f"已是最新 {local}")
+        return
+
+    if not a.json:           # 机读模式不打扰；其余情况退出时顺手自检一次
+        _schedule_update_notice()
+
+    if a.keepalive:          # 只续期，不取数
+        keepalive()
+        return
 
     if a.stats:
         print_stats()
@@ -932,26 +1367,58 @@ def main():
     sp = session_path(a.school)
     have_state = os.path.exists(sp) and not a.relogin
 
+    # 登录态已过期但续期令牌还在：先自动换新，扫一次码可以长期不用再扫
+    if have_state and _probe_token(_state_creds(sp)) is False:
+        if refresh_login_state(sp):
+            print("== 登录态已过期，已用续期令牌自动换新（不用重新扫码）", file=sys.stderr)
+        else:
+            print("== 登录态与续期令牌都已失效，需要重新登录一次", file=sys.stderr)
+
+    # --manual 也认历史登录态：缓存还有效就不弹窗、不用重复扫码；要强制重登加 --relogin
+    headful = bool(a.manual)
+    reuse_ok = False
+    if a.manual and have_state:
+        reuse_ok = precheck_reuse(sp)
+        if reuse_ok:
+            headful = False
+            print("== 已有登录态仍有效，本次不弹窗、不用扫码（要强制重登加 --relogin）",
+                  file=sys.stderr)
+
     with sync_playwright() as p:
-        b = p.chromium.launch(headless=not a.manual)
-        # 人工登录（--manual）用 dsf=1、窄一点的窗口：dsf=2 时扫码页的二维码会被
-        # 一块白色矩形压掉上半部分，扫不出来。取数截图仍用 dsf=2 保证清晰度。
-        dsf = 1 if a.manual else 2
-        vw, vh = (1280, 860) if a.manual else (1600, 1000)
-        ctx = b.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=dsf,
-                            storage_state=sp if have_state else None)
+        # 人工登录要弹出看得见的窗口：不写死视口，否则窗口比视口小时页面被整体缩放，
+        # 扫码 iframe 里的二维码只露一角。跟随真实窗口最稳，另外再截一张码兜底。
+        b = p.chromium.launch(headless=not headful,
+                              args=["--start-maximized", "--window-position=0,0"] if headful else [])
+        if headful:
+            ctx = b.new_context(viewport=None, device_scale_factor=1,
+                                storage_state=sp if have_state else None)
+        else:
+            # 取数截图仍用固定视口 + dsf=2 保证清晰度（无头，不存在窗口缩放问题）
+            ctx = b.new_context(viewport={"width": 1600, "height": 1000}, device_scale_factor=2,
+                                storage_state=sp if have_state else None)
         pg = ctx.new_page()
         pg.on("dialog", lambda d: d.dismiss())
+        if headful:
+            # macOS 上 Chromium 不认 --start-maximized，补一次脚本内放大（失败无副作用）
+            try:
+                pg.evaluate("()=>{try{window.moveTo(0,0);"
+                            "window.resizeTo(screen.availWidth,screen.availHeight)}catch(e){}}")
+            except Exception:
+                pass
         t0 = dt.datetime.now()
-        reused = bool(have_state) and (not a.manual) and try_reuse(pg, sp)
+        reused = bool(have_state) and (not a.manual or reuse_ok) and try_reuse(pg, sp)
         if reused:
             how = "复用已存的登录态"
             # 复用后页面可能已把 token 轮换掉，回存一次，避免下一轮拿着旧 token 判失效
             try:
-                ctx.storage_state(path=sp)
+                with _state_lock(sp):        # 和保活/续期错开，别把较新的登录态覆盖成旧的
+                    ctx.storage_state(path=sp)
+                    os.chmod(sp, 0o600)
             except Exception:
                 pass
         else:
+            if a.manual and not headful:
+                sys.exit("缓存的登录态刚刚失效，请加 --relogin 重跑一次（会重新弹窗扫码）")
             if a.manual:
                 manual_login(pg)
                 how = "人工登录（已扫码/输密码）"
@@ -959,9 +1426,10 @@ def main():
                 login(pg, acct, a.school)
                 how = "账号密码登录"
             os.makedirs(os.path.dirname(sp), exist_ok=True)
-            ctx.storage_state(path=sp)
             try:
-                os.chmod(sp, 0o600)
+                with _state_lock(sp):
+                    ctx.storage_state(path=sp)
+                    os.chmod(sp, 0o600)
             except Exception:
                 pass
         login_secs = round((dt.datetime.now() - t0).total_seconds(), 1)
